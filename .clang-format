@@ -1,0 +1,15 @@
+---
+Language: Cpp
+BasedOnStyle: Chromium
+
+IndentWidth: 2
+ColumnLimit: 120
+TabWidth: 2
+UseTab: Never
+
+BreakBeforeBraces: Attach
+AllowShortBlocksOnASingleLine: Always
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+AllowShortLoopsOnASingleLine: true
+---
