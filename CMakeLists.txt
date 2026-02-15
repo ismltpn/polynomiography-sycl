@@ -10,6 +10,7 @@ project(PolynomiographySycl CXX)
 # core
 add_library(PolynomiographyCore SHARED 
     core/src/FractalEngine.cpp
+    core/include/FractalEngine.hpp
 )
 target_include_directories(PolynomiographyCore PUBLIC 
     "${CMAKE_SOURCE_DIR}/core/include"
@@ -34,8 +35,10 @@ target_include_directories(imgui PUBLIC ${IMGUI_DIR} ${IMGUI_DIR}/backends)
 target_link_libraries(imgui glfw OpenGL::GL)
 
 ## app
-add_executable(PolynomiographyGui ${CMAKE_SOURCE_DIR}/gui/main.cpp)
-target_include_directories(PolynomiographyGui PRIVATE "${CMAKE_SOURCE_DIR}/gui")
+
+set(APP_GUI_DIR ${CMAKE_SOURCE_DIR}/gui)
+add_executable(PolynomiographyGui ${APP_GUI_DIR}/main.cpp ${APP_GUI_DIR}/Application.cpp)
+target_include_directories(PolynomiographyGui PRIVATE "${APP_GUI_DIR}")
 target_link_libraries(PolynomiographyGui PRIVATE
     PolynomiographyCore
     imgui
