@@ -10,7 +10,10 @@ project(PolynomiographySycl CXX)
 # core
 add_library(PolynomiographyCore SHARED 
     core/src/FractalEngine.cpp
+    core/src/DefaultComputeBuffer.cpp
+    core/src/DefaultComputeBuffer.hpp
     core/include/FractalEngine.hpp
+    core/include/ComputeBuffer.hpp
 )
 target_include_directories(PolynomiographyCore PUBLIC 
     "${CMAKE_SOURCE_DIR}/core/include"
