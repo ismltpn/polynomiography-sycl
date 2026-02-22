@@ -122,17 +122,18 @@ void FractalEngine::process_frame() {
     for (int step = 0; step < MAX_ITER_COUNT; ++step) {
       auto poly_res = poly.eval(val);
       auto deriv_res = poly.eval_derive(val);
-      if (deriv_res.mag() == 0) {
+      if (deriv_res.mag() < 1e-12) {
         iter_count = MAX_ITER_COUNT - step - 1;
         break;
       }
       auto newton_res = val - poly_res / deriv_res;
-      if (sycl::fabs(deriv_res.mag() - poly_res.mag()) < newton_delta) { break; }
-      val = poly_res;
+      if ((poly_res).mag() < newton_delta) { break; }
+      val = newton_res;
       ++iter_count;
     }
+    double scale = 255.0 / static_cast<double>(MAX_ITER_COUNT);
     uint8_t a = 255;
-    uint8_t r = 255 - static_cast<unsigned char>(sycl::clamp(iter_count * (256 / MAX_ITER_COUNT), 0, 255));
+    uint8_t r = static_cast<uint8_t>(sycl::clamp(static_cast<double>(iter_count) * scale, 0.0, 255.0));
     uint8_t g = 0;
     uint8_t b = 0;
     ptr[index] = (a << 24) | (b << 16) | (g << 8) | r;

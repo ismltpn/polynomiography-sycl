@@ -53,6 +53,16 @@ Application::~Application() {
 }
 
 void Application::run() {
+  double re_min = engine.re_min;
+  double re_max = engine.re_max;
+  double im_min = engine.im_min;
+  double im_max = engine.im_max;
+  double newton_delta = engine.newton_delta;
+  double delta_min = 1e-9;
+  double delta_max = 1e-6;
+  double c_min = -10.0;
+  double c_max = 10.0;
+
   while (!glfwWindowShouldClose(m_window)) {
     glfwPollEvents();
     int display_w, display_h;
@@ -66,7 +76,18 @@ void Application::run() {
     ImGui::NewFrame();
     ImGui::Begin("Info");
     ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
-    ImGui::Text("%s", content.c_str());
+    ImGui::SliderScalar("Re Min", ImGuiDataType_Double, &re_min, &c_min, &c_max, "%.6f");
+    ImGui::SliderScalar("Re Max", ImGuiDataType_Double, &re_max, &c_min, &c_max, "%.6f");
+    ImGui::SliderScalar("Im Min", ImGuiDataType_Double, &im_min, &c_min, &c_max, "%.6f");
+    ImGui::SliderScalar("Im Max", ImGuiDataType_Double, &im_max, &c_min, &c_max, "%.6f");
+    ImGui::SliderScalar("Delta", ImGuiDataType_Double, &newton_delta, &delta_min, &delta_max, "%.9f");
+    if (ImGui::Button("Update")) {
+      engine.re_min = re_min;
+      engine.re_max = re_max;
+      engine.im_min = im_min;
+      engine.im_max = im_max;
+      engine.newton_delta = newton_delta;
+    }
     ImGui::End();
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
