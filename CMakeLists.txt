@@ -5,7 +5,7 @@ if(NOT DEFINED CMAKE_CXX_COMPILER)
 endif()
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-project(PolynomiographySycl CXX)
+project(PolynomiographySycl CXX C)
 
 # core
 add_library(PolynomiographyCore SHARED 
@@ -26,6 +26,11 @@ target_link_options(PolynomiographyCore PUBLIC -fsycl)
 find_package(glfw3 REQUIRED)
 find_package(OpenGL REQUIRED)
 
+### glad
+set(GLAD_SOURCES_DIR "${CMAKE_SOURCE_DIR}/external/glad/")
+add_subdirectory("${GLAD_SOURCES_DIR}/cmake" glad_cmake)
+glad_add_library(glad_gl_core_45 REPRODUCIBLE API gl:core=4.5)
+
 ### imgui
 set(IMGUI_DIR "${CMAKE_SOURCE_DIR}/external/imgui")
 file(GLOB IMGUI_CORE_SOURCES "${IMGUI_DIR}/*.cpp")
@@ -40,10 +45,11 @@ target_link_libraries(imgui glfw OpenGL::GL)
 ## app
 
 set(APP_GUI_DIR ${CMAKE_SOURCE_DIR}/gui)
-add_executable(PolynomiographyGui ${APP_GUI_DIR}/main.cpp ${APP_GUI_DIR}/Application.cpp)
-target_include_directories(PolynomiographyGui PRIVATE "${APP_GUI_DIR}")
+add_executable(PolynomiographyGui ${APP_GUI_DIR}/main.cpp ${APP_GUI_DIR}/Application.cpp ${APP_GUI_DIR}/GLRenderer.cpp)
+target_include_directories(PolynomiographyGui PRIVATE "${APP_GUI_DIR}" "${DPCPP_INCLUDE_DIR}")
 target_link_libraries(PolynomiographyGui PRIVATE
     PolynomiographyCore
     imgui
-    glfw 
+    glfw
+    glad_gl_core_45
     OpenGL::GL)

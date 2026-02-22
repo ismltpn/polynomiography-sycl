@@ -18,10 +18,31 @@ std::expected<FractalEngine, std::string> FractalEngine::create(int w, int h) {
   }
 }
 
+FractalEngine::FractalEngine(FractalEngine&& other) noexcept : w(other.w), h(other.h), q(other.q) {
+  buffer = other.buffer;
+  buffer_storage.swap(other.buffer_storage);
+}
+FractalEngine& FractalEngine::operator=(FractalEngine&& other) noexcept {
+  if (this != &other) {
+    w = other.w;
+    h = other.h;
+    q = other.q;
+    buffer = other.buffer;
+    buffer_storage.swap(other.buffer_storage);
+  }
+  return *this;
+}
+FractalEngine::~FractalEngine() noexcept {
+  buffer_storage.reset();
+  buffer = nullptr;
+}
+
 std::string FractalEngine::describe() {
   return std::format("Fractal Engine:\n\tw: {}\th: {}\n\tSelected GPU: {}", this->w, this->h,
                      this->q.get_device().get_info<sycl::info::device::name>());
 }
+
+const sycl::queue& FractalEngine::read_queue() const { return q; }
 
 void FractalEngine::set_buffer() {
   this->buffer_storage = std::make_unique<DefaultComputeBuffer>(q, BufferDimensions(w, h));
@@ -46,7 +67,7 @@ void FractalEngine::process_frame() {
     uint8_t r = id[1] % 255;
     uint8_t g = id[1] % 255;
     uint8_t b = id[1] % 255;
-    ptr[index] = (a << 24) | (r << 16) | (g << 8) | b;
+    ptr[index] = (a << 24) | (b << 16) | (g << 8) | r;
   });
   q.wait();
 }
