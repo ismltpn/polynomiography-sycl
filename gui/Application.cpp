@@ -4,6 +4,7 @@
 #include <glad/gl.h>
 #include <memory>
 #include <print>
+#include <vector>
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
@@ -14,8 +15,9 @@ Application::Application(int w, int h, std::string title)
   if (!glfwInit()) exit(1);
 
   this->engine.set_buffer();
+  auto poly = std::vector({1.0, 0.0, 0.0, 1.0});
+  this->engine.set_polynomial(poly.data(), 3);
   this->engine.process_frame();
-
   glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 

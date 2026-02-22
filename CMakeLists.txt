@@ -8,10 +8,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 project(PolynomiographySycl CXX C)
 
 # core
+find_package(IntelSYCL REQUIRED)
+
 add_library(PolynomiographyCore SHARED 
     core/src/FractalEngine.cpp
     core/src/DefaultComputeBuffer.cpp
     core/src/DefaultComputeBuffer.hpp
+    core/include/Complex.hpp
+    core/include/Polynomial.hpp
     core/include/FractalEngine.hpp
     core/include/ComputeBuffer.hpp
 )

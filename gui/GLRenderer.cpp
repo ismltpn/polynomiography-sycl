@@ -77,7 +77,9 @@ void GLRenderer::render_buffer(const ComputeBuffer* buffer) {
   // GLint widthLoc = glGetUniformLocation(shaderProgram, "width");
   // glUniform1ui(widthLoc, width);
   glActiveTexture(GL_TEXTURE0);
+  glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
   glBindTexture(GL_TEXTURE_2D, tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, buffer->read_ptr());
   glBindVertexArray(vao);
   glDrawArrays(GL_TRIANGLES, 0, 6);

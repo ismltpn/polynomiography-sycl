@@ -4,6 +4,7 @@
 #include <memory>
 #include <sycl/sycl.hpp>
 #include "ComputeBuffer.hpp"
+#include "Polynomial.hpp"
 
 namespace PolynomiographyCore {
 
@@ -25,6 +26,8 @@ class FractalEngine {
 
   const sycl::queue& read_queue() const;
 
+  std::expected<void, std::string> set_polynomial(double* coeffs, size_t degree);
+
  private:
   explicit FractalEngine(int w, int h, sycl::queue gpu_queue);
 
@@ -32,6 +35,15 @@ class FractalEngine {
   sycl::queue q;
   std::unique_ptr<ComputeBuffer> buffer_storage;
   ComputeBuffer* buffer;
+  double* poly1_buffer = nullptr;
+  double* poly2_buffer = nullptr;
+  Polynomial poly;
+
+  double re_min = -2;
+  double re_max = 2;
+  double im_min = -2;
+  double im_max = 2;
+  double newton_delta = 0.001;
 };
 
 }  // namespace PolynomiographyCore
