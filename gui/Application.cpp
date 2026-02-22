@@ -88,6 +88,44 @@ void Application::run() {
       engine.im_max = im_max;
       engine.newton_delta = newton_delta;
     }
+
+    ImVec2 mouse_pos = ImGui::GetMousePos();
+    float u = mouse_pos.x / display_w;
+    float v = mouse_pos.y / display_h;
+    float wheel = ImGui::GetIO().MouseWheel;
+    double mouse_re = re_min + u * (re_max - re_min);
+    double mouse_im = im_min + v * (im_max - im_min);
+    if (wheel != 0.0f) {
+      double zoom_factor = (wheel > 0) ? 0.9 : 1.1;
+      double re_range = (re_max - re_min) * zoom_factor;
+      double im_range = (im_max - im_min) * zoom_factor;
+      re_min = mouse_re - u * re_range;
+      re_max = re_min + re_range;
+      im_min = mouse_im - v * im_range;
+      im_max = im_min + im_range;
+      engine.re_min = re_min;
+      engine.re_max = re_max;
+      engine.im_min = im_min;
+      engine.im_max = im_max;
+    }
+    if (ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+      ImVec2 delta = ImGui::GetIO().MouseDelta;
+      double re_range = re_max - re_min;
+      double im_range = im_max - im_min;
+      double center_re = (re_min + re_max) * 0.5;
+      double center_im = (im_min + im_max) * 0.5;
+      center_re -= delta.x * (re_range / display_w);
+      center_im -= delta.y * (im_range / display_h);
+      re_min = center_re - re_range * 0.5;
+      re_max = center_re + re_range * 0.5;
+      im_min = center_im - im_range * 0.5;
+      im_max = center_im + im_range * 0.5;
+      engine.re_min = re_min;
+      engine.re_max = re_max;
+      engine.im_min = im_min;
+      engine.im_max = im_max;
+    }
+
     ImGui::End();
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
