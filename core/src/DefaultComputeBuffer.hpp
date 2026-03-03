@@ -18,7 +18,7 @@ class DefaultComputeBuffer : public ComputeBuffer {
  private:
   void* m_ptr;
   BufferDimensions m_dims;
-  sycl::queue& m_queue;
+  sycl::queue m_queue;
 };
 
 }  // namespace PolynomiographyCore

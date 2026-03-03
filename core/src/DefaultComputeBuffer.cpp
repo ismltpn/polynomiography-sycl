@@ -1,11 +1,13 @@
 #include "DefaultComputeBuffer.hpp"
 #include <sycl/sycl.hpp>
+#include <new>
 #include "ComputeBuffer.hpp"
 
 namespace PolynomiographyCore {
 
 DefaultComputeBuffer::DefaultComputeBuffer(sycl::queue& q, BufferDimensions dims) : m_dims(dims), m_queue(q) {
   m_ptr = sycl::malloc_shared(m_dims.total_bytes(), m_queue);
+  if (!m_ptr) { throw std::bad_alloc(); }
 }
 
 DefaultComputeBuffer::~DefaultComputeBuffer() {

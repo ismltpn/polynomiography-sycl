@@ -15,9 +15,10 @@ add_library(PolynomiographyCore SHARED
     core/src/DefaultComputeBuffer.cpp
     core/src/DefaultComputeBuffer.hpp
     core/include/Complex.hpp
-    core/include/Polynomial.hpp
     core/include/FractalEngine.hpp
     core/include/ComputeBuffer.hpp
+    core/include/math/Polynomial.hpp
+    core/include/methods/iter/NewtonMethod.hpp
 )
 target_include_directories(PolynomiographyCore PUBLIC 
     "${CMAKE_SOURCE_DIR}/core/include"

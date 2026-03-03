@@ -5,14 +5,14 @@
 
 namespace PolynomiographyGUI {
 
-static const char* vShader = R"(#version 450 core
+static const char* v_shader = R"(#version 450 core
 layout (location = 0) in vec2 pos;
 out vec2 TexCoords;
 void main() {
     TexCoords = vec2(pos.x * 0.5 + 0.5, 1.0 - (pos.y * 0.5 + 0.5)); 
     gl_Position = vec4(pos, 0.0, 1.0);
 })";
-static const char* fShader = R"(#version 450 core
+static const char* f_shader = R"(#version 450 core
 out vec4 FragColor;
 in vec2 TexCoords;
 uniform sampler2D screenTexture; // This is your SYCL data
@@ -20,7 +20,7 @@ void main() {
     FragColor = texture(screenTexture, TexCoords);
 })";
 
-static std::expected<void, std::string> checkCompileErrors(GLuint shader, const std::string& type);
+static std::expected<void, std::string> check_compile_errors(GLuint shader, const std::string& type);
 
 void GLRenderer::init(uint32_t width, uint32_t height) {
   if (initialized) { throw std::runtime_error("GLRenderer error, already initialized!"); }
@@ -28,30 +28,30 @@ void GLRenderer::init(uint32_t width, uint32_t height) {
   this->height = height;
   glDisable(GL_CULL_FACE);
   glDisable(GL_DEPTH_TEST);
-  float quadVertices[] = {-1.f, -1.f, 1.f, -1.f, 1.f, 1.f, -1.f, -1.f, 1.f, 1.f, -1.f, 1.f};
+  float quad_vertices[] = {-1.f, -1.f, 1.f, -1.f, 1.f, 1.f, -1.f, -1.f, 1.f, 1.f, -1.f, 1.f};
   glGenVertexArrays(1, &vao);
   glBindVertexArray(vao);
   glGenBuffers(1, &vbo);
   glBindBuffer(GL_ARRAY_BUFFER, vbo);
-  glBufferData(GL_ARRAY_BUFFER, sizeof(quadVertices), quadVertices, GL_STATIC_DRAW);
+  glBufferData(GL_ARRAY_BUFFER, sizeof(quad_vertices), quad_vertices, GL_STATIC_DRAW);
   glEnableVertexAttribArray(0);
   glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void*)0);
   GLuint vs = glCreateShader(GL_VERTEX_SHADER);
-  glShaderSource(vs, 1, &vShader, nullptr);
+  glShaderSource(vs, 1, &v_shader, nullptr);
   glCompileShader(vs);
-  std::expected<void, std::string> compileSuccess = checkCompileErrors(vs, "VERTEX");
-  if (!compileSuccess) { throw std::runtime_error(compileSuccess.error()); }
+  std::expected<void, std::string> compile_success = check_compile_errors(vs, "VERTEX");
+  if (!compile_success) { throw std::runtime_error(compile_success.error()); }
   GLuint fs = glCreateShader(GL_FRAGMENT_SHADER);
-  glShaderSource(fs, 1, &fShader, nullptr);
+  glShaderSource(fs, 1, &f_shader, nullptr);
   glCompileShader(fs);
-  compileSuccess = checkCompileErrors(fs, "FRAGMENT");
-  if (!compileSuccess) { throw std::runtime_error(compileSuccess.error()); }
-  shaderProgram = glCreateProgram();
-  glAttachShader(shaderProgram, vs);
-  glAttachShader(shaderProgram, fs);
-  glLinkProgram(shaderProgram);
-  compileSuccess = checkCompileErrors(shaderProgram, "PROGRAM");
-  if (!compileSuccess) { throw std::runtime_error(compileSuccess.error()); }
+  compile_success = check_compile_errors(fs, "FRAGMENT");
+  if (!compile_success) { throw std::runtime_error(compile_success.error()); }
+  shader_program = glCreateProgram();
+  glAttachShader(shader_program, vs);
+  glAttachShader(shader_program, fs);
+  glLinkProgram(shader_program);
+  compile_success = check_compile_errors(shader_program, "PROGRAM");
+  if (!compile_success) { throw std::runtime_error(compile_success.error()); }
   glClearColor(0.1f, 0.8f, 0.1f, 1.0f);
   glGenTextures(1, &tex);
   glBindTexture(GL_TEXTURE_2D, tex);
@@ -66,39 +66,48 @@ void GLRenderer::init(uint32_t width, uint32_t height) {
   initialized = true;
 }
 
-void GLRenderer::render_buffer(const ComputeBuffer* buffer) {
+void GLRenderer::render_buffer(const ComputeBuffer* buffer, bool updated) {
   if (!initialized) { throw std::runtime_error("GLRenderer error, not initialized!"); }
   if (this->width == 0 || this->height == 0) {
     std::println("Error: Renderer dimensions are zero!");
     return;
   }
-  glUseProgram(shaderProgram);
-  glUniform1i(glGetUniformLocation(shaderProgram, "screenTexture"), 0);
-  // GLint widthLoc = glGetUniformLocation(shaderProgram, "width");
+  glUseProgram(shader_program);
+  glUniform1i(glGetUniformLocation(shader_program, "screenTexture"), 0);
+  // GLint widthLoc = glGetUniformLocation(shader_program, "width");
   // glUniform1ui(widthLoc, width);
   glActiveTexture(GL_TEXTURE0);
   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
   glBindTexture(GL_TEXTURE_2D, tex);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, buffer->read_ptr());
+  if (updated) {
+    auto dims = buffer->get_dims();
+    if (width != dims.width || height != dims.height) {
+      width = dims.width;
+      height = dims.height;
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, buffer->read_ptr());
+    } else {
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, buffer->read_ptr());
+    }
+  }
   glBindVertexArray(vao);
   glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 
-static std::expected<void, std::string> checkCompileErrors(GLuint shader, const std::string& type) {
+static std::expected<void, std::string> check_compile_errors(GLuint shader, const std::string& type) {
   GLint success;
-  GLchar infoLog[1024];
+  GLchar info_log[1024];
   if (type != "PROGRAM") {
     glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
     if (!success) {
-      glGetShaderInfoLog(shader, 1024, nullptr, infoLog);
-      return std::unexpected(std::format("Shader compilation error ({}): {}", type, infoLog));
+      glGetShaderInfoLog(shader, 1024, nullptr, info_log);
+      return std::unexpected(std::format("Shader compilation error ({}): {}", type, info_log));
     }
   } else {
     glGetProgramiv(shader, GL_LINK_STATUS, &success);
     if (!success) {
-      glGetProgramInfoLog(shader, 1024, nullptr, infoLog);
-      return std::unexpected(std::format("Program linking error: {}", infoLog));
+      glGetProgramInfoLog(shader, 1024, nullptr, info_log);
+      return std::unexpected(std::format("Program linking error: {}", info_log));
     }
   }
   return {};

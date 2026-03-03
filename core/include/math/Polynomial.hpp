@@ -1,9 +1,10 @@
 #pragma once
 
 #include <stddef.h>
-#include <Complex.hpp>
+#include <vector>
+#include <stdexcept>
 #include <sycl/sycl.hpp>
-#include "Derivable.hpp"
+#include "Complex.hpp"
 
 namespace PolynomiographyCore {
 
@@ -15,6 +16,9 @@ class Polynomial {
   double coeffs[MAX_POLYNOMIAL_DEGREE + 1];
 
   Polynomial(const std::vector<double>& input_coeffs) {
+    if (input_coeffs.empty() || input_coeffs.size() > MAX_POLYNOMIAL_DEGREE + 1) {
+      throw std::invalid_argument("Invalid polynomial coefficient count");
+    }
     degree = input_coeffs.size() - 1;
     for (int i = 0; i <= degree; ++i) { coeffs[i] = input_coeffs[i]; }
   }

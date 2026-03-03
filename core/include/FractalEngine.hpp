@@ -2,9 +2,12 @@
 
 #include <expected>
 #include <memory>
+#include <string>
+#include <stdexcept>
 #include <sycl/sycl.hpp>
 #include "ComputeBuffer.hpp"
-#include "Polynomial.hpp"
+#include "math/Derivable.hpp"
+#include "methods/iter/IterativeRootFinder.hpp"
 
 namespace PolynomiographyCore {
 
@@ -22,13 +25,14 @@ class FractalEngine {
   std::string describe();
 
   void set_buffer();
-  void set_buffer(ComputeBuffer* externalBuffer);
+  void set_buffer(ComputeBuffer* external_buffer);
+  void resize(int w, int h);
   const ComputeBuffer* read_buffer();
 
   const sycl::queue& read_queue() const;
 
-  template <IDerivable F>
-  inline void process_frame(const F& f) {
+  template <Derivable F, IterativeRootFinder<F> S>
+  inline void process_frame(const F& f, const S& solver) {
     if (buffer == nullptr) { throw std::runtime_error("FractalEngine error: buffer not set!"); }
 
     auto ptr = static_cast<uint32_t*>(buffer->get_ptr());
@@ -49,21 +53,8 @@ class FractalEngine {
     q.parallel_for(sycl::range<2>(dims.height, dims.width), [=](sycl::id<2> id) {
       size_t index = id[0] * dims.width + id[1];
       complex_t val = complex_t(id[1] * w_scale + re_min, id[0] * h_scale + im_min);
-
-      auto iter_count = 0;
-
-      for (int step = 0; step < MAX_ITER_COUNT; ++step) {
-        auto f_res = f.eval(val);
-        auto deriv_res = f.eval_derive(val);
-        if (deriv_res.mag() < 1e-12) {
-          iter_count = MAX_ITER_COUNT - step - 1;
-          break;
-        }
-        auto newton_res = val - f_res / deriv_res;
-        if ((f_res).mag() < newton_delta) { break; }
-        val = newton_res;
-        ++iter_count;
-      }
+      auto iter_res = solver.solve(val, f, MAX_ITER_COUNT, newton_delta);
+      auto iter_count = iter_res.iter_count;
       double scale = 255.0 / static_cast<double>(MAX_ITER_COUNT);
       uint8_t a = 255;
       uint8_t r = static_cast<uint8_t>(sycl::clamp(static_cast<double>(iter_count) * scale, 0.0, 255.0));
@@ -71,7 +62,7 @@ class FractalEngine {
       uint8_t b = 0;
       ptr[index] = (a << 24) | (b << 16) | (g << 8) | r;
     });
-    q.wait();
+    q.wait_and_throw();
   }
 
   double re_min = -2;
@@ -86,7 +77,7 @@ class FractalEngine {
   int w, h;
   sycl::queue q;
   std::unique_ptr<ComputeBuffer> buffer_storage;
-  ComputeBuffer* buffer;
+  ComputeBuffer* buffer = nullptr;
 };
 
 }  // namespace PolynomiographyCore
