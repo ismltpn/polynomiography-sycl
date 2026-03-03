@@ -3,26 +3,27 @@
 #include <stddef.h>
 #include <Complex.hpp>
 #include <sycl/sycl.hpp>
+#include "Derivable.hpp"
 
 namespace PolynomiographyCore {
+
+#define MAX_POLYNOMIAL_DEGREE 127
+
 class Polynomial {
  public:
-  const double* coeffs;
   int degree;
+  double coeffs[MAX_POLYNOMIAL_DEGREE + 1];
 
-  Polynomial(const double* c, int d) : coeffs(c), degree(d) {}
+  Polynomial(const std::vector<double>& input_coeffs) {
+    degree = input_coeffs.size() - 1;
+    for (int i = 0; i <= degree; ++i) { coeffs[i] = input_coeffs[i]; }
+  }
 
   inline complex_t eval(complex_t x) const {
-    if (degree < 0 || coeffs == nullptr) { return {0, 0}; }
+    if (degree < 0) { return {0, 0}; }
     complex_t val{coeffs[degree], 0.0};
     for (int i = degree - 1; i >= 0; --i) { val = val * x + coeffs[i]; }
     return val;
-  }
-
-  inline Polynomial derive(double* result_buffer) const {
-    if (degree <= 0) { return Polynomial(nullptr, 0); }
-    for (int i = 1; i <= degree; ++i) { result_buffer[i - 1] = i * coeffs[i]; }
-    return Polynomial(result_buffer, degree - 1);
   }
 
   inline complex_t eval_derive(complex_t x) const {

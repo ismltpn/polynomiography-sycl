@@ -1,13 +1,16 @@
 #pragma once
 
 #include <glad/gl.h>
+//
 #include <GLFW/glfw3.h>
 #include <string>
 #include "FractalEngine.hpp"
 #include "GLRenderer.hpp"
 
 namespace PolynomiographyGUI {
+
 using PolynomiographyCore::FractalEngine;
+using FractalFunction = std::variant<Polynomial>;
 
 class Application {
  public:
@@ -16,14 +19,14 @@ class Application {
 
   void run();
 
-  void set_content(std::string content);
-
  private:
+  void process_frame();
+
   GLFWwindow* m_window = nullptr;
   GLRenderer renderer;
   FractalEngine engine;
 
-  std::string content = "";
+  FractalFunction f;
 };
 
 }  // namespace PolynomiographyGUI

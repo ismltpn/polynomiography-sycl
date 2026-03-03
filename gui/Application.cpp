@@ -10,14 +10,17 @@
 #include "imgui_impl_opengl3.h"
 
 namespace PolynomiographyGUI {
+
+using namespace PolynomiographyCore;
+
 Application::Application(int w, int h, std::string title)
-    : renderer(GLRenderer()), engine(FractalEngine::create(w, h).value()) {
+    : renderer(GLRenderer()),
+      engine(FractalEngine::create(w, h).value()),
+      f(Polynomial(std::vector({1.0, 0.0, 0.0, 1.0}))) {
   if (!glfwInit()) exit(1);
 
   this->engine.set_buffer();
-  auto poly = std::vector({1.0, 0.0, 0.0, 1.0});
-  this->engine.set_polynomial(poly.data(), 3);
-  this->engine.process_frame();
+  process_frame();
   glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 
@@ -67,7 +70,7 @@ void Application::run() {
     glfwPollEvents();
     int display_w, display_h;
     glfwGetFramebufferSize(m_window, &display_w, &display_h);
-    engine.process_frame();
+    process_frame();
     glViewport(0, 0, display_w, display_h);
     glClear(GL_COLOR_BUFFER_BIT);
     renderer.render_buffer(engine.read_buffer());
@@ -133,5 +136,8 @@ void Application::run() {
   }
 }
 
-void Application::set_content(std::string content) { this->content = content; }
+void Application::process_frame() {
+  std::visit([this](const auto& concrete_f) { engine.process_frame(concrete_f); }, this->f);
+}
+
 }  // namespace PolynomiographyGUI
