@@ -4,11 +4,15 @@
 
 namespace PolynomiographyCore {
 
+enum class IterStatus { Converged, Singular, Stagnated, Nonfinite, Limit };
+
 struct IterResult {
   complex_t res;
   int iter_count;
   bool converged;
   bool local_extremum;
+  double residual = 0;
+  IterStatus status = IterStatus::Limit;
 };
 
 template <typename T, typename F>

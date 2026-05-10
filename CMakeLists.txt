@@ -58,3 +58,11 @@ target_link_libraries(PolynomiographyGui PRIVATE
     glfw
     glad_gl_core_45
     OpenGL::GL)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(MethodTests tests/Methods.cpp)
+    target_link_libraries(MethodTests PRIVATE PolynomiographyCore)
+    target_compile_options(MethodTests PRIVATE -UNDEBUG)
+    add_test(NAME methods COMMAND MethodTests)
+endif()
