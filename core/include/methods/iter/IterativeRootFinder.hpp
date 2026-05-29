@@ -4,7 +4,7 @@
 
 namespace PolynomiographyCore {
 
-enum class IterStatus { Converged, Singular, Stagnated, Nonfinite, Limit };
+enum class IterStatus { Converged, Singular, Stagnated, Nonfinite, Limit, Escaped };
 
 struct IterResult {
   complex_t res;

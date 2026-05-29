@@ -11,6 +11,9 @@ project(PolynomiographySycl CXX C)
 find_package(IntelSYCL REQUIRED)
 
 add_library(PolynomiographyCore SHARED 
+    core/src/Scene.cpp
+    core/src/Render.cpp
+    external/lodepng/lodepng.cpp
     core/src/FractalEngine.cpp
     core/src/DefaultComputeBuffer.cpp
     core/src/DefaultComputeBuffer.hpp
@@ -22,9 +25,19 @@ add_library(PolynomiographyCore SHARED
 )
 target_include_directories(PolynomiographyCore PUBLIC 
     "${CMAKE_SOURCE_DIR}/core/include"
+    PRIVATE external/json external/eigen external/lodepng
 )
 target_compile_options(PolynomiographyCore PUBLIC -fsycl)
 target_link_options(PolynomiographyCore PUBLIC -fsycl)
+
+execute_process(COMMAND git rev-parse --short=12 HEAD WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    OUTPUT_VARIABLE SOURCE_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE)
+execute_process(COMMAND git diff --quiet HEAD WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" RESULT_VARIABLE SOURCE_DIRTY)
+if(SOURCE_DIRTY)
+    set(SOURCE_DIRTY 1)
+endif()
+target_compile_definitions(PolynomiographyCore PRIVATE POLYNOMIOGRAPHY_REVISION="${SOURCE_REVISION}"
+    POLYNOMIOGRAPHY_DIRTY=${SOURCE_DIRTY} POLYNOMIOGRAPHY_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
 
 # gui
 ## deps
@@ -51,7 +64,7 @@ target_link_libraries(imgui glfw OpenGL::GL)
 
 set(APP_GUI_DIR ${CMAKE_SOURCE_DIR}/gui)
 add_executable(PolynomiographyGui ${APP_GUI_DIR}/main.cpp ${APP_GUI_DIR}/Application.cpp ${APP_GUI_DIR}/GLRenderer.cpp)
-target_include_directories(PolynomiographyGui PRIVATE "${APP_GUI_DIR}" "${DPCPP_INCLUDE_DIR}")
+target_include_directories(PolynomiographyGui PRIVATE "${APP_GUI_DIR}" "${DPCPP_INCLUDE_DIR}" external/lodepng)
 target_link_libraries(PolynomiographyGui PRIVATE
     PolynomiographyCore
     imgui
@@ -66,3 +79,13 @@ if(BUILD_TESTING)
     target_compile_options(MethodTests PRIVATE -UNDEBUG)
     add_test(NAME methods COMMAND MethodTests)
 endif()
+if(BUILD_TESTING)
+    add_executable(SceneTests tests/Scenes.cpp)
+    target_include_directories(SceneTests PRIVATE external/lodepng)
+    target_link_libraries(SceneTests PRIVATE PolynomiographyCore)
+    target_compile_options(SceneTests PRIVATE -UNDEBUG)
+    add_test(NAME scenes COMMAND SceneTests)
+endif()
+
+add_executable(PolynomiographyCli cli/main.cpp)
+target_link_libraries(PolynomiographyCli PRIVATE PolynomiographyCore)

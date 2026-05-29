@@ -1,0 +1,130 @@
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <optional>
+#include <print>
+#include "Render.hpp"
+
+using namespace PolynomiographyCore;
+
+int main(int argc, char** argv) {
+  try {
+    std::string command = argc > 1 ? argv[1] : "help";
+    if (command != "render" && command != "benchmark" && command != "trace" && command != "check-gpu") {
+      std::println("PolynomiographyCli render|benchmark|trace|check-gpu [--scene file.json] [--output path]");
+      std::println("  --width N --height N --iterations N --method 0..5 --mode 0..2");
+      std::println("  benchmark: --backend cpu|gpu --warmup N --repeats N");
+      std::println("  trace: --real N --imaginary N");
+      return command == "help" || command == "--help" ? 0 : 1;
+    }
+    SceneConfig scene;
+    scene.width = 256; scene.height = 256;
+    std::string output = command == "render" ? "fractal.png" : command == "trace" ? "orbit.csv" : "timings.csv";
+    std::string backend = "gpu";
+    int warmup = 3, repeats = 5;
+    for (int i = 2; i + 1 < argc; ++i) {
+      if (std::string(argv[i]) == "--scene") scene = load_scene(argv[i + 1]);
+    }
+    auto integer = [](const std::string& value) {
+      size_t used;
+      int result = std::stoi(value, &used);
+      if (used != value.size()) throw std::invalid_argument("Invalid integer: " + value);
+      return result;
+    };
+    auto number = [](const std::string& value) {
+      size_t used;
+      double result = std::stod(value, &used);
+      if (used != value.size()) throw std::invalid_argument("Invalid number: " + value);
+      return result;
+    };
+    for (int i = 2; i < argc; ++i) {
+      std::string flag = argv[i];
+      if (i + 1 >= argc) throw std::invalid_argument("Missing value for " + flag);
+      std::string value = argv[++i];
+      if (flag == "--scene") continue;
+      else if (flag == "--output") output = value;
+      else if (flag == "--width") scene.width = integer(value);
+      else if (flag == "--height") scene.height = integer(value);
+      else if (flag == "--iterations") scene.max_iters = integer(value);
+      else if (flag == "--method") scene.method = integer(value);
+      else if (flag == "--mode") scene.mode = integer(value);
+      else if (flag == "--backend") backend = value;
+      else if (flag == "--warmup") warmup = integer(value);
+      else if (flag == "--repeats") repeats = integer(value);
+      else if (flag == "--real") scene.selected.re = number(value);
+      else if (flag == "--imaginary") scene.selected.im = number(value);
+      else throw std::invalid_argument("Unknown option: " + flag);
+    }
+    validate(scene);
+    if (command == "check-gpu") {
+      SceneConfig tiny;
+      tiny.width = 16; tiny.height = 16;
+      auto device = make_gpu_queue();
+      for (int method = 0; method < 6; ++method) {
+        tiny.method = method;
+        auto host = render_scene(tiny);
+        auto gpu = render_scene(tiny, &device);
+        for (size_t i = 0; i < host.samples[0].size(); ++i) {
+          auto a = host.samples[0][i], b = gpu.samples[0][i];
+          if (a.converged != b.converged || (a.converged && (a.res - b.res).mag() > 1e-3)) {
+            throw std::runtime_error(std::string("CPU/GPU disagreement: ") + method_names[method]);
+          }
+        }
+        std::println("{}: passed (16 x 16)", method_names[method]);
+      }
+      return 0;
+    }
+    if (command == "trace") {
+      auto points = trace_orbit(scene);
+      std::ofstream out(output);
+      out.precision(17);
+      out << "step,real,imaginary\n";
+      for (size_t i = 0; i < points.size(); ++i) out << i << ',' << points[i].re << ',' << points[i].im << '\n';
+      if (!out) throw std::runtime_error("Cannot write orbit");
+      save_scene(scene, output + ".json");
+      return 0;
+    }
+    if (backend != "cpu" && backend != "gpu") throw std::invalid_argument("Backend must be cpu or gpu");
+    if (command == "render" && backend != "gpu") throw std::invalid_argument("Image rendering requires the GPU backend");
+    std::optional<sycl::queue> queue;
+    if (backend == "gpu") queue.emplace(make_gpu_queue());
+    auto q = queue ? &*queue : nullptr;
+    if (command == "render") {
+      auto image = render_scene(scene, q);
+      export_image(image, output);
+      std::println("{} | compute {:.3f} ms", image.device, image.compute_ms);
+      return 0;
+    }
+    if (warmup < 0 || warmup > 10 || repeats < 1 || repeats > 20) throw std::invalid_argument("Warmup 0..10, repeats 1..20");
+    int limit = scene.max_iters;
+    if (scene.coloring == 3) for (auto c : scene.channels) limit = std::max(limit, c.max_iters);
+    double work = static_cast<double>(scene.width) * scene.height * (scene.mode == 0 ? std::max(1, Polynomial(scene.coeffs).degree) : 1) * limit *
+                  (warmup + repeats) * (scene.coloring == 3 ? 3 : 1);
+    if (work > 250000000) throw std::invalid_argument("Benchmark workload too large; reduce size, iterations or repeats");
+    std::ofstream out(output);
+    out.precision(17);
+    out << "run,backend,compute_ms,kernel_ms,wall_ms\n";
+    std::vector<double> times;
+    RenderData image;
+    for (int i = -warmup; i < repeats; ++i) {
+      auto start = std::chrono::steady_clock::now();
+      image = render_scene(scene, q);
+      double wall = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+      if (i >= 0) {
+        out << i << ',' << backend << ',' << image.compute_ms << ',';
+        if (image.profiling) out << image.kernel_ms;
+        out << ',' << wall << '\n';
+        times.push_back(image.compute_ms);
+      }
+    }
+    if (!out) throw std::runtime_error("Cannot write measurements");
+    save_scene(scene, output + ".json");
+    export_image(image, output + ".png");
+    std::sort(times.begin(), times.end());
+    std::println("{} | {} | median compute {:.3f} ms ({} runs)", image.device, backend, times[times.size() / 2], repeats);
+  } catch (const std::exception& e) {
+    std::println("{}", e.what());
+    return 1;
+  }
+  return 0;
+}
