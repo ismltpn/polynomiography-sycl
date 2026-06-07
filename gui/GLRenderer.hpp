@@ -11,6 +11,8 @@ class GLRenderer {
  public:
   GLRenderer() noexcept = default;
   void init(uint32_t width, uint32_t height);
+  void destroy();
+  void render_image(const unsigned char* pixels, uint32_t w, uint32_t h, bool updated);
   void render_buffer(const ComputeBuffer* buffer, bool updated);
 
  private:

@@ -66,7 +66,21 @@ void GLRenderer::init(uint32_t width, uint32_t height) {
   initialized = true;
 }
 
+void GLRenderer::destroy() {
+  if (!initialized) return;
+  glDeleteTextures(1, &tex);
+  glDeleteBuffers(1, &vbo);
+  glDeleteVertexArrays(1, &vao);
+  glDeleteProgram(shader_program);
+  initialized = false;
+}
+
 void GLRenderer::render_buffer(const ComputeBuffer* buffer, bool updated) {
+  auto dims = buffer->get_dims();
+  render_image(static_cast<const unsigned char*>(buffer->read_ptr()), dims.width, dims.height, updated);
+}
+
+void GLRenderer::render_image(const unsigned char* pixels, uint32_t w, uint32_t h, bool updated) {
   if (!initialized) { throw std::runtime_error("GLRenderer error, not initialized!"); }
   if (this->width == 0 || this->height == 0) {
     std::println("Error: Renderer dimensions are zero!");
@@ -81,13 +95,12 @@ void GLRenderer::render_buffer(const ComputeBuffer* buffer, bool updated) {
   glBindTexture(GL_TEXTURE_2D, tex);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   if (updated) {
-    auto dims = buffer->get_dims();
-    if (width != dims.width || height != dims.height) {
-      width = dims.width;
-      height = dims.height;
-      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, buffer->read_ptr());
+    if (width != w || height != h) {
+      width = w;
+      height = h;
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     } else {
-      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, buffer->read_ptr());
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     }
   }
   glBindVertexArray(vao);
