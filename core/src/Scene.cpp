@@ -193,9 +193,10 @@ std::vector<complex_t> trace_orbit(const SceneConfig& scene) {
   std::visit([&](const auto& method) {
     IterState s{scene.selected, scene.selected + scene.offset1, scene.selected + scene.offset2};
     for (int i = 0; i < limit; ++i) {
-      if (!finite(s.val) || !finite(polynomial.eval(s.val)) || polynomial.eval(s.val).mag() < tol) break;
+      auto value = polynomial.eval(s.val);
+      if (!finite(s.val) || !finite(value) || value.mag() < tol) break;
       auto old = s.val;
-      if (!method.advance(s, polynomial)) break;
+      if (!method.advance(s, polynomial, value)) break;
       points.push_back(s.val);
       if (s.val.re == old.re && s.val.im == old.im) break;
     }

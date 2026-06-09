@@ -7,8 +7,7 @@ namespace PolynomiographyCore {
 class HalleyMethod {
  public:
   template <typename F>
-  inline bool advance(IterState& s, const F& f) const {
-    auto value = f.eval(s.val);
+  inline bool advance(IterState& s, const F& f, complex_t value) const {
     auto derivative = f.eval_derive(s.val);
     auto a = derivative * derivative * 2;
     auto b = value * f.eval_second(s.val);

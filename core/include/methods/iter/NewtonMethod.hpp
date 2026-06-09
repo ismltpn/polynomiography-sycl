@@ -7,10 +7,10 @@ namespace PolynomiographyCore {
 class NewtonMethod {
  public:
   template <typename F>
-  inline bool advance(IterState& s, const F& f) const {
+  inline bool advance(IterState& s, const F& f, complex_t value) const {
     auto derivative = f.eval_derive(s.val);
     if (small(derivative)) return false;
-    s.val = s.val - f.eval(s.val) / derivative;
+    s.val = s.val - value / derivative;
     return true;
   }
 

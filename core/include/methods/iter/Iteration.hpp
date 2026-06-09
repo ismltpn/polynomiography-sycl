@@ -26,7 +26,7 @@ inline IterResult iterate(complex_t val, const F& f, int max_iters, double tol, 
     if (result.residual < tol) { result.converged = true; result.status = IterStatus::Converged; break; }
     if (result.iter_count >= max_iters) { result.status = IterStatus::Limit; break; }
     auto old = state.val;
-    if (!method.advance(state, f)) {
+    if (!method.advance(state, f, value)) {
       result.local_extremum = true;
       result.status = IterStatus::Singular;
       break;

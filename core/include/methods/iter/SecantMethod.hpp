@@ -10,8 +10,7 @@ class SecantMethod {
   complex_t offset2{0.1, 0.1};
 
   template <typename F>
-  inline bool advance(IterState& s, const F& f) const {
-    auto value = f.eval(s.val);
+  inline bool advance(IterState& s, const F& f, complex_t value) const {
     auto previous = f.eval(s.previous);
     auto denominator = value - previous;
     if (small(denominator, value.mag() + previous.mag())) return false;

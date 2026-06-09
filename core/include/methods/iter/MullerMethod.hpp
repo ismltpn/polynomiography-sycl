@@ -10,13 +10,13 @@ class MullerMethod {
   complex_t offset2{0.1, 0.1};
 
   template <typename F>
-  inline bool advance(IterState& s, const F& f) const {
+  inline bool advance(IterState& s, const F& f, complex_t value) const {
     auto h1 = s.previous - s.older;
     auto h2 = s.val - s.previous;
     if (small(h1) || small(h2) || small(h1 + h2)) return false;
     auto f0 = f.eval(s.older);
     auto f1 = f.eval(s.previous);
-    auto f2 = f.eval(s.val);
+    auto f2 = value;
     auto d1 = (f1 - f0) / h1;
     auto d2 = (f2 - f1) / h2;
     auto a = (d2 - d1) / (h1 + h2);

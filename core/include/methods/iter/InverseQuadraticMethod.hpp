@@ -10,10 +10,10 @@ class InverseQuadraticMethod {
   complex_t offset2{0.1, 0.1};
 
   template <typename F>
-  inline bool advance(IterState& s, const F& f) const {
+  inline bool advance(IterState& s, const F& f, complex_t value) const {
     auto a = f.eval(s.older);
     auto b = f.eval(s.previous);
-    auto c = f.eval(s.val);
+    auto c = value;
     if (small(a - b, a.mag() + b.mag()) || small(a - c, a.mag() + c.mag()) ||
         small(b - c, b.mag() + c.mag())) return false;
     auto next = s.older * b * c / ((a - b) * (a - c)) +

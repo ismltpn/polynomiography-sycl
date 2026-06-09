@@ -7,8 +7,7 @@ namespace PolynomiographyCore {
 class SteffensenMethod {
  public:
   template <typename F>
-  inline bool advance(IterState& s, const F& f) const {
-    auto value = f.eval(s.val);
+  inline bool advance(IterState& s, const F& f, complex_t value) const {
     auto shifted = f.eval(s.val + value);
     auto denominator = shifted - value;
     if (small(denominator, shifted.mag() + value.mag())) return false;
