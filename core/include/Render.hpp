@@ -13,6 +13,7 @@ struct RenderData {
   bool roots_ready = false;
   double compute_ms = 0;
   double kernel_ms = 0;
+  double color_ms = 0;
   bool profiling = false;
   std::string device;
   std::string driver;

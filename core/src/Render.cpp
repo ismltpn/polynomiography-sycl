@@ -152,6 +152,7 @@ static std::array<double, 3> palette(double t, int selection) {
 }
 
 void colorize(RenderData& data, const SceneConfig& input) {
+  auto start = std::chrono::steady_clock::now();
   auto s = fit_image(input);
   if (!same_calculation(data.scene, s)) throw std::invalid_argument("Cannot recolor different calculations");
   size_t count = static_cast<size_t>(s.width) * s.height;
@@ -199,6 +200,7 @@ void colorize(RenderData& data, const SceneConfig& input) {
     data.rgba[i * 4 + 3] = 255;
   }
   data.scene = s;
+  data.color_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
 void export_image(const RenderData& data, const std::string& path) {
@@ -220,7 +222,7 @@ void export_image(const RenderData& data, const std::string& path) {
   auto saved = data.scene;
   saved.width = width; saved.height = height;
   save_scene(saved, path + ".json");
-  nlohmann::json metadata = {{"device", data.device}, {"compute_ms", data.compute_ms},
+  nlohmann::json metadata = {{"device", data.device}, {"compute_ms", data.compute_ms}, {"color_ms", data.color_ms},
       {"kernel_ms", data.profiling ? nlohmann::json(data.kernel_ms) : nlohmann::json(nullptr)},
       {"driver", data.driver}, {"platform", data.platform},
       {"source_commit", POLYNOMIOGRAPHY_REVISION}, {"dirty_build", static_cast<bool>(POLYNOMIOGRAPHY_DIRTY)},

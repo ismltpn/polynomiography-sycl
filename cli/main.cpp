@@ -60,18 +60,31 @@ int main(int argc, char** argv) {
       SceneConfig tiny;
       tiny.width = 16; tiny.height = 16;
       auto device = make_gpu_queue();
-      for (int method = 0; method < 6; ++method) {
-        tiny.method = method;
-        auto host = render_scene(tiny);
-        auto gpu = render_scene(tiny, &device);
-        for (size_t i = 0; i < host.samples[0].size(); ++i) {
-          auto a = host.samples[0][i], b = gpu.samples[0][i];
-          if (a.converged != b.converged || (a.converged && (a.res - b.res).mag() > 1e-3)) {
-            throw std::runtime_error(std::string("CPU/GPU disagreement: ") + method_names[method]);
+      auto check = [&](const SceneConfig& config, const char* label) {
+        auto host = render_scene(config);
+        auto gpu = render_scene(config, &device);
+        int channels = config.mode == 0 && config.coloring == 3 ? 3 : 1;
+        for (int channel = 0; channel < channels; ++channel) {
+          for (size_t i = 0; i < host.samples[channel].size(); ++i) {
+            auto a = host.samples[channel][i], b = gpu.samples[channel][i];
+            if (a.status != b.status || (a.converged && (a.res - b.res).mag() > 1e-3)) {
+              throw std::runtime_error(std::string("CPU/GPU disagreement: ") + label);
+            }
           }
         }
-        std::println("{}: passed (16 x 16)", method_names[method]);
+        std::println("{}: passed (16 x 16)", label);
+      };
+      for (int method = 0; method < 6; ++method) {
+        tiny.method = method;
+        check(tiny, method_names[method]);
       }
+      tiny.method = 0; tiny.coloring = 3;
+      tiny.channels[0].max_iters = 16;
+      tiny.channels[1].max_iters = 32;
+      tiny.channels[2].max_iters = 48;
+      check(tiny, "RGB");
+      tiny.coloring = 1;
+      for (int mode : {1, 2}) { tiny.mode = mode; check(tiny, mode_names[mode]); }
       return 0;
     }
     if (command == "trace") {
@@ -103,7 +116,7 @@ int main(int argc, char** argv) {
     if (work > 250000000) throw std::invalid_argument("Benchmark workload too large; reduce size, iterations or repeats");
     std::ofstream out(output);
     out.precision(17);
-    out << "run,backend,compute_ms,kernel_ms,wall_ms\n";
+    out << "run,backend,compute_ms,kernel_ms,color_ms,wall_ms\n";
     std::vector<double> times;
     RenderData image;
     for (int i = -warmup; i < repeats; ++i) {
@@ -113,7 +126,7 @@ int main(int argc, char** argv) {
       if (i >= 0) {
         out << i << ',' << backend << ',' << image.compute_ms << ',';
         if (image.profiling) out << image.kernel_ms;
-        out << ',' << wall << '\n';
+        out << ',' << image.color_ms << ',' << wall << '\n';
         times.push_back(image.compute_ms);
       }
     }

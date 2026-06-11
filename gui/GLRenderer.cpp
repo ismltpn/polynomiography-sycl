@@ -1,5 +1,6 @@
 #include "GLRenderer.hpp"
 #include <expected>
+#include <chrono>
 #include <print>
 #include <string>
 
@@ -95,6 +96,7 @@ void GLRenderer::render_image(const unsigned char* pixels, uint32_t w, uint32_t 
   glBindTexture(GL_TEXTURE_2D, tex);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   if (updated) {
+    auto start = std::chrono::steady_clock::now();
     if (width != w || height != h) {
       width = w;
       height = h;
@@ -102,9 +104,12 @@ void GLRenderer::render_image(const unsigned char* pixels, uint32_t w, uint32_t 
     } else {
       glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     }
+    upload_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
   }
   glBindVertexArray(vao);
+  auto start = std::chrono::steady_clock::now();
   glDrawArrays(GL_TRIANGLES, 0, 6);
+  draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
 static std::expected<void, std::string> check_compile_errors(GLuint shader, const std::string& type) {

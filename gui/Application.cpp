@@ -263,6 +263,8 @@ void Application::run() {
     if (image) {
       ImGui::TextWrapped("%s", image->device.c_str());
       ImGui::Text("%d x %d | compute %.2f ms", image->scene.width, image->scene.height, image->compute_ms);
+      ImGui::Text("Color %.2f ms", image->color_ms);
+      ImGui::Text("Upload call %.3f ms | draw call %.3f ms", renderer.upload_ms, renderer.draw_ms);
       if (image->profiling) ImGui::Text("Kernel %.2f ms", image->kernel_ms);
       if (image->scene.coloring == 2) ImGui::Text("Root candidates: %zu (gray = unresolved)", image->roots.size());
     }

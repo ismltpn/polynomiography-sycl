@@ -10,6 +10,8 @@ using namespace PolynomiographyCore;
 class GLRenderer {
  public:
   GLRenderer() noexcept = default;
+  double upload_ms = 0;
+  double draw_ms = 0;
   void init(uint32_t width, uint32_t height);
   void destroy();
   void render_image(const unsigned char* pixels, uint32_t w, uint32_t h, bool updated);

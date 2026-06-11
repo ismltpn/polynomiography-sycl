@@ -30,9 +30,20 @@ target_include_directories(PolynomiographyCore PUBLIC
 target_compile_options(PolynomiographyCore PUBLIC -fsycl)
 target_link_options(PolynomiographyCore PUBLIC -fsycl)
 
+file(GLOB_RECURSE PROJECT_SOURCES CONFIGURE_DEPENDS core/*.cpp core/*.hpp gui/*.cpp gui/*.hpp cli/*.cpp tests/*.cpp)
+execute_process(COMMAND git symbolic-ref -q HEAD WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    OUTPUT_VARIABLE SOURCE_REF OUTPUT_STRIP_TRAILING_WHITESPACE)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PROJECT_SOURCES})
+if(EXISTS "${CMAKE_SOURCE_DIR}/.git/HEAD")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/.git/HEAD"
+        "${CMAKE_SOURCE_DIR}/.git/index" "${CMAKE_SOURCE_DIR}/.git/${SOURCE_REF}")
+endif()
 execute_process(COMMAND git rev-parse --short=12 HEAD WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     OUTPUT_VARIABLE SOURCE_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE)
 execute_process(COMMAND git diff --quiet HEAD WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" RESULT_VARIABLE SOURCE_DIRTY)
+if(NOT SOURCE_REVISION)
+    set(SOURCE_REVISION unknown)
+endif()
 if(SOURCE_DIRTY)
     set(SOURCE_DIRTY 1)
 endif()
