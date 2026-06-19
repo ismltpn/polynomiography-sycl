@@ -137,7 +137,7 @@ RenderData render_scene(const SceneConfig& input, sycl::queue* queue, const std:
     std::visit(calculate, make_solver(s));
   }
   data.compute_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-  colorize(data, s);
+  colorize(data, input);
   return data;
 }
 
@@ -200,6 +200,8 @@ void colorize(RenderData& data, const SceneConfig& input) {
     data.rgba[i * 4 + 3] = 255;
   }
   data.scene = s;
+  data.output_width = input.width;
+  data.output_height = input.height;
   data.color_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 

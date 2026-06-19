@@ -41,6 +41,18 @@ int main() {
   assert(padded.scene.width == 16 && padded.scene.height == 16);
   assert(same_calculation(padded.scene, wide));
   colorize(padded, wide);
+  assert(padded.output_width == 32 && padded.output_height == 16);
+  auto tall = wide;
+  tall.width = 16; tall.height = 32;
+  colorize(padded, tall);
+  assert(padded.output_width == 16 && padded.output_height == 32);
+  auto padded_path = path.string() + ".padded.png";
+  export_image(padded, padded_path);
+  std::vector<unsigned char> padded_pixels;
+  unsigned padded_width, padded_height;
+  assert(lodepng::decode(padded_pixels, padded_width, padded_height, padded_path) == 0);
+  assert(padded_width == 16 && padded_height == 32);
+  for (auto file : {padded_path, padded_path + ".json", padded_path + ".run.json"}) std::filesystem::remove(file);
   auto rounded = scene;
   rounded.re_min = 0; rounded.re_max = 1.13; rounded.im_min = 0; rounded.im_max = 1;
   rounded.width = 1016; rounded.height = 900;

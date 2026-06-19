@@ -136,6 +136,7 @@ void Application::run() {
   std::string local_error;
   std::shared_ptr<RenderData> image;
   std::vector<complex_t> orbit;
+  std::optional<IterResult> inspected;
   bool show_inspector = inspect;
   uint64_t image_revision = 0;
   if (!capture_path.empty()) ImGui::GetIO().IniFilename = nullptr;
@@ -290,7 +291,7 @@ void Application::run() {
     double v = (mouse.y * scale_y - view_y) / view_h;
     if (!ImGui::GetIO().WantCaptureMouse && u >= 0 && u < 1 && v >= 0 && v < 1) {
       double re_range = scene.re_max - scene.re_min, im_range = scene.im_max - scene.im_min;
-      if (!waiting && !changed && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+      if (image && image_revision == revision.load() && !waiting && !changed && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         scene.selected = {scene.re_min + u * re_range, scene.im_min + v * im_range};
         trace_changed = true;
       }
@@ -307,7 +308,8 @@ void Application::run() {
         scene.re_min -= re; scene.re_max -= re; scene.im_min -= im; scene.im_max -= im;
         edited = true;
       }
-      if (scene.mode == 1 && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+      if (scene.mode == 1 && image && image_revision == revision.load() && !waiting && !changed &&
+          ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
         scene.julia = {scene.re_min + u * re_range, scene.im_min + v * im_range};
         scene.mode = 2;
         scene.re_min = -2; scene.re_max = 2; scene.im_min = -2; scene.im_max = 2;
@@ -326,22 +328,26 @@ void Application::run() {
       trace_changed |= ImGui::InputDouble("Start imaginary", &scene.selected.im);
       if (scene.coloring == 3) trace_changed |= ImGui::SliderInt("Channel", &scene.selected_channel, 0, 2);
       if (trace_changed) {
-        try { orbit = trace_orbit(scene); local_error.clear(); }
-        catch (const std::exception& e) { local_error = e.what(); orbit.clear(); }
+        inspected.reset();
+        try {
+          orbit = trace_orbit(scene);
+          if (scene.mode == 0) {
+            inspected = std::visit([&](auto method) {
+              auto channel = scene.channels[scene.selected_channel];
+              return method.solve(scene.selected, Polynomial(scene.coeffs), scene.coloring == 3 ? channel.max_iters : scene.max_iters,
+                                  scene.coloring == 3 ? channel.tolerance : scene.tolerance);
+            }, make_solver(scene));
+          }
+          local_error.clear();
+        } catch (const std::exception& e) { local_error = e.what(); orbit.clear(); }
         trace_changed = false;
       }
       ImGui::Text("Orbit points: %zu", orbit.size());
-      if (!orbit.empty() && scene.mode == 0) {
-        auto end = orbit.back();
-        auto result = std::visit([&](auto method) {
-          auto channel = scene.channels[scene.selected_channel];
-          return method.solve(scene.selected, Polynomial(scene.coeffs), scene.coloring == 3 ? channel.max_iters : scene.max_iters,
-                              scene.coloring == 3 ? channel.tolerance : scene.tolerance);
-        }, make_solver(scene));
-        const char* statuses[] = {"Converged", "Singular", "Stagnated", "Nonfinite", "Iteration limit"};
-        ImGui::Text("%s | %d iterations", statuses[static_cast<int>(result.status)], result.iter_count);
-        ImGui::Text("Residual: %.8g", result.residual);
-        ImGui::Text("Final: %.8g %+.8gi", end.re, end.im);
+      if (inspected) {
+        const char* statuses[] = {"Converged", "Singular", "Stagnated", "Nonfinite", "Iteration limit", "Escaped"};
+        ImGui::Text("%s | %d iterations", statuses[static_cast<int>(inspected->status)], inspected->iter_count);
+        ImGui::Text("Residual: %.8g", inspected->residual);
+        ImGui::Text("Final: %.8g %+.8gi", inspected->res.re, inspected->res.im);
       }
       if (ImGui::BeginTable("Orbit", 3, ImGuiTableFlags_ScrollY, {0, 220})) {
         ImGui::TableSetupColumn("Step"); ImGui::TableSetupColumn("Real"); ImGui::TableSetupColumn("Imaginary");
