@@ -99,6 +99,14 @@ int main(int argc, char** argv) {
     }
     if (backend != "cpu" && backend != "gpu") throw std::invalid_argument("Backend must be cpu or gpu");
     if (command == "render" && backend != "gpu") throw std::invalid_argument("Image rendering requires the GPU backend");
+    if (command == "benchmark") {
+      if (warmup < 0 || warmup > 10 || repeats < 1 || repeats > 20) throw std::invalid_argument("Warmup 0..10, repeats 1..20");
+      int limit = scene.max_iters;
+      if (scene.coloring == 3) for (auto c : scene.channels) limit = std::max(limit, c.max_iters);
+      double work = static_cast<double>(scene.width) * scene.height * (scene.mode == 0 ? std::max(1, Polynomial(scene.coeffs).degree) : 1) * limit *
+                    (warmup + repeats) * (scene.coloring == 3 ? 3 : 1);
+      if (work > 250000000) throw std::invalid_argument("Benchmark workload too large; reduce size, iterations or repeats");
+    }
     std::optional<sycl::queue> queue;
     if (backend == "gpu") queue.emplace(make_gpu_queue());
     auto q = queue ? &*queue : nullptr;
@@ -108,12 +116,6 @@ int main(int argc, char** argv) {
       std::println("{} | compute {:.3f} ms", image.device, image.compute_ms);
       return 0;
     }
-    if (warmup < 0 || warmup > 10 || repeats < 1 || repeats > 20) throw std::invalid_argument("Warmup 0..10, repeats 1..20");
-    int limit = scene.max_iters;
-    if (scene.coloring == 3) for (auto c : scene.channels) limit = std::max(limit, c.max_iters);
-    double work = static_cast<double>(scene.width) * scene.height * (scene.mode == 0 ? std::max(1, Polynomial(scene.coeffs).degree) : 1) * limit *
-                  (warmup + repeats) * (scene.coloring == 3 ? 3 : 1);
-    if (work > 250000000) throw std::invalid_argument("Benchmark workload too large; reduce size, iterations or repeats");
     std::ofstream out(output);
     out.precision(17);
     out << "run,backend,compute_ms,kernel_ms,color_ms,wall_ms\n";

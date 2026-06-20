@@ -4,6 +4,7 @@
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <format>
 #include <print>
 #include <sstream>
 #include "imgui.h"
@@ -155,13 +156,16 @@ void Application::run() {
     bool uploaded = false;
     std::string worker_error;
     bool export_active;
+    bool failed;
     {
       std::lock_guard lock(mutex);
       if (ready && ready_revision == revision.load() && image != ready) { image = ready; image_revision = ready_revision; uploaded = true; waiting = false; }
       worker_error = error;
       export_active = exporting;
+      failed = gpu_failed;
       if (!worker_error.empty()) waiting = false;
     }
+    if (failed) throw std::runtime_error(worker_error);
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
@@ -169,6 +173,7 @@ void Application::run() {
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize({sidebar, static_cast<float>(window_h)});
     ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+    ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
     bool edited = false;
     if (ImGui::Combo("Mode", &scene.mode, mode_names, 3)) {
       if (scene.mode != 0 && scene.coloring > 1) scene.coloring = 1;
@@ -201,8 +206,8 @@ void Application::run() {
         ImGui::SameLine();
         if (ImGui::Button("z^4 - 1")) { scene.coeffs = {-1, 0, 0, 0, 1}; edited = true; }
       }
-      edited |= ImGui::InputDouble("Tolerance", &scene.tolerance, 0, 0, "%.8g");
-      if (ImGui::CollapsingHeader("Initial guesses")) {
+      if (scene.coloring != 3) edited |= ImGui::InputDouble("Tolerance", &scene.tolerance, 0, 0, "%.8g");
+      if ((scene.method == 2 || scene.method == 4 || scene.method == 5) && ImGui::CollapsingHeader("Initial guesses")) {
         edited |= ImGui::InputDouble("Offset 1 real", &scene.offset1.re);
         edited |= ImGui::InputDouble("Offset 1 imaginary", &scene.offset1.im);
         edited |= ImGui::InputDouble("Offset 2 real", &scene.offset2.re);
@@ -212,7 +217,7 @@ void Application::run() {
       edited |= ImGui::InputDouble("c real", &scene.julia.re);
       edited |= ImGui::InputDouble("c imaginary", &scene.julia.im);
     }
-    edited |= ImGui::InputInt("Iteration limit", &scene.max_iters);
+    if (scene.mode != 0 || scene.coloring != 3) edited |= ImGui::InputInt("Iteration limit", &scene.max_iters);
     if (ImGui::CollapsingHeader("View")) {
       edited |= ImGui::InputDouble("Real min", &scene.re_min);
       edited |= ImGui::InputDouble("Real max", &scene.re_max);
@@ -222,8 +227,8 @@ void Application::run() {
     }
     if (ImGui::CollapsingHeader("Color", ImGuiTreeNodeFlags_DefaultOpen)) {
       edited |= ImGui::Combo("Coloring", &scene.coloring, coloring_names, scene.mode == 0 ? 4 : 2);
-      edited |= ImGui::Combo("Palette", &scene.palette, palette_names, 4);
-      edited |= ImGui::Checkbox("Invert", &scene.inverted);
+      if (scene.coloring == 1) edited |= ImGui::Combo("Palette", &scene.palette, palette_names, 4);
+      if (scene.coloring < 2) edited |= ImGui::Checkbox("Invert", &scene.inverted);
       if (scene.mode == 0 && scene.coloring == 3) {
         for (int i = 0; i < 3; ++i) {
           ImGui::PushID(i);
@@ -294,6 +299,16 @@ void Application::run() {
       if (image && image_revision == revision.load() && !waiting && !changed && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         scene.selected = {scene.re_min + u * re_range, scene.im_min + v * im_range};
         trace_changed = true;
+      }
+      if (image && image_revision == revision.load() && !waiting && !changed) {
+        auto coordinates = std::format("{:.17g} {:+.17g}i", scene.re_min + u * re_range, scene.im_min + v * im_range);
+        ImGui::BeginTooltip();
+        ImGui::TextUnformatted(coordinates.c_str());
+        ImGui::TextUnformatted(scene.mode == 1 ? "Right click: open Julia" : "Right click: copy coordinate");
+        ImGui::EndTooltip();
+        if (scene.mode != 1 && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+          ImGui::SetClipboardText(coordinates.c_str());
+        }
       }
       float wheel = ImGui::GetIO().MouseWheel;
       if (wheel != 0) {
