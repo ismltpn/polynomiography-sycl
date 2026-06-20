@@ -17,7 +17,7 @@ int main(int argc, char** argv) {
     }
   }
   try {
-    Application application(1360, 900, "Polynomiography");
+    Application application(1240, 900, "Polynomiography");
     if (!scene.empty()) application.load(scene);
     application.capture_path = capture;
     application.inspect = inspect;

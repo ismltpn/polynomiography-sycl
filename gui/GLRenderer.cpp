@@ -53,7 +53,7 @@ void GLRenderer::init(uint32_t width, uint32_t height) {
   glLinkProgram(shader_program);
   compile_success = check_compile_errors(shader_program, "PROGRAM");
   if (!compile_success) { throw std::runtime_error(compile_success.error()); }
-  glClearColor(0.1f, 0.8f, 0.1f, 1.0f);
+  glClearColor(0.06f, 0.06f, 0.06f, 1.0f);
   glGenTextures(1, &tex);
   glBindTexture(GL_TEXTURE_2D, tex);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);

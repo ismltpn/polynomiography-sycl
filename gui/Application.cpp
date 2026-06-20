@@ -24,6 +24,8 @@ Application::Application(int w, int h, std::string title)
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
   m_window = glfwCreateWindow(w, h, title.c_str(), nullptr, nullptr);
   if (!m_window) { glfwTerminate(); throw std::runtime_error("Cannot create OpenGL window"); }
+  glfwSetWindowSizeLimits(m_window, 960, 640, GLFW_DONT_CARE, GLFW_DONT_CARE);
+  glfwSetWindowAspectRatio(m_window, w, h);
   glfwMakeContextCurrent(m_window);
   glfwSwapInterval(1);
   if (!gladLoadGL(glfwGetProcAddress)) {
@@ -169,10 +171,15 @@ void Application::run() {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
-    float sidebar = std::min(340.0f, window_w * 0.45f);
+    float scale_x = static_cast<float>(display_w) / window_w;
+    float scale_y = static_cast<float>(display_h) / window_h;
+    int left = std::min(display_w - 1, std::max(display_w - display_h, static_cast<int>(std::ceil(260 * scale_x))));
+    int side = std::min(display_w - left, display_h);
+    float sidebar = left / scale_x;
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize({sidebar, static_cast<float>(window_h)});
     ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+    ImGui::PushItemWidth(std::max(80.0f, std::min(200.0f, sidebar - 160)));
     ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
     bool edited = false;
     if (ImGui::Combo("Mode", &scene.mode, mode_names, 3)) {
@@ -277,18 +284,15 @@ void Application::run() {
     ImGui::TextUnformatted(export_active ? "Exporting..." : waiting ? "Rendering..." : "Ready");
     if (!local_error.empty()) ImGui::TextWrapped("%s", local_error.c_str());
     if (!worker_error.empty()) ImGui::TextWrapped("%s", worker_error.c_str());
+    ImGui::PopItemWidth();
     ImGui::End();
 
-    float scale_x = static_cast<float>(display_w) / window_w;
-    float scale_y = static_cast<float>(display_h) / window_h;
-    int left = std::min(display_w - 1, static_cast<int>(sidebar * scale_x));
-    int available_w = display_w - left;
-    int view_w = available_w, view_h = display_h;
+    int view_w = side, view_h = side;
     double aspect = (scene.re_max - scene.re_min) / (scene.im_max - scene.im_min);
     if (!(aspect > 0) || !std::isfinite(aspect)) aspect = 1;
-    if (static_cast<double>(available_w) / display_h > aspect) view_w = std::max(1, static_cast<int>(display_h * aspect));
-    else view_h = std::max(1, static_cast<int>(available_w / aspect));
-    int view_x = left + (available_w - view_w) / 2;
+    if (aspect < 1) view_w = std::max(1, static_cast<int>(std::round(side * aspect)));
+    else view_h = std::max(1, static_cast<int>(std::round(side / aspect)));
+    int view_x = left + (display_w - left - view_w) / 2;
     int view_y = (display_h - view_h) / 2;
     if (scene.width != view_w || scene.height != view_h) { scene.width = view_w; scene.height = view_h; edited = true; }
     auto mouse = ImGui::GetMousePos();
@@ -380,11 +384,11 @@ void Application::run() {
     glViewport(0, 0, display_w, display_h);
     glClear(GL_COLOR_BUFFER_BIT);
     if (image) {
-      int draw_w = available_w, draw_h = display_h;
+      int draw_w = side, draw_h = side;
       double image_aspect = static_cast<double>(image->scene.width) / image->scene.height;
-      if (static_cast<double>(available_w) / display_h > image_aspect) draw_w = std::max(1, static_cast<int>(display_h * image_aspect));
-      else draw_h = std::max(1, static_cast<int>(available_w / image_aspect));
-      int draw_x = left + (available_w - draw_w) / 2, draw_y = (display_h - draw_h) / 2;
+      if (image_aspect < 1) draw_w = std::max(1, static_cast<int>(std::round(side * image_aspect)));
+      else draw_h = std::max(1, static_cast<int>(std::round(side / image_aspect)));
+      int draw_x = left + (display_w - left - draw_w) / 2, draw_y = (display_h - draw_h) / 2;
       glViewport(draw_x, draw_y, draw_w, draw_h);
       renderer.render_image(image->rgba.data(), image->scene.width, image->scene.height, uploaded);
       if (show_inspector && orbit.size() > 1 && !waiting && !changed && local_error.empty() && worker_error.empty()) {
