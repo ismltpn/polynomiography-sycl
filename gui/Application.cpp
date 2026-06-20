@@ -145,6 +145,7 @@ void Application::run() {
   if (!capture_path.empty()) ImGui::GetIO().IniFilename = nullptr;
   bool changed = true;
   bool waiting = false;
+  bool navigation_changed = false;
   bool trace_changed = true;
   int export_width = scene.width, export_height = scene.height;
   auto last_change = std::chrono::steady_clock::now() - std::chrono::seconds(1);
@@ -258,10 +259,12 @@ void Application::run() {
         if (ImGui::Button("Load scene")) { scene = load_scene(scene_path); edited = true; }
       } catch (const std::exception& e) { local_error = e.what(); }
       ImGui::InputText("PNG", image_path, sizeof(image_path));
-      if (ImGui::Button("Export displayed image") && image) {
+      ImGui::BeginDisabled(!image || waiting || changed || edited || image_revision != revision.load());
+      if (ImGui::Button("Export displayed image")) {
         try { request(image->scene, image_path, image); local_error.clear(); }
         catch (const std::exception& e) { local_error = e.what(); }
       }
+      ImGui::EndDisabled();
       ImGui::InputInt("Export width", &export_width);
       ImGui::InputInt("Export height", &export_height);
       if (ImGui::Button("Render export size")) {
@@ -281,11 +284,12 @@ void Application::run() {
       if (image->profiling) ImGui::Text("Kernel %.2f ms", image->kernel_ms);
       if (image->scene.coloring == 2) ImGui::Text("Root candidates: %zu (gray = unresolved)", image->roots.size());
     }
-    ImGui::TextUnformatted(export_active ? "Exporting..." : waiting ? "Rendering..." : "Ready");
+    ImGui::TextUnformatted(export_active ? "Exporting..." : waiting || changed ? "Rendering..." : "Ready");
     if (!local_error.empty()) ImGui::TextWrapped("%s", local_error.c_str());
     if (!worker_error.empty()) ImGui::TextWrapped("%s", worker_error.c_str());
     ImGui::PopItemWidth();
     ImGui::End();
+    trace_changed |= edited;
 
     int view_w = side, view_h = side;
     double aspect = (scene.re_max - scene.re_min) / (scene.im_max - scene.im_min);
@@ -294,7 +298,9 @@ void Application::run() {
     else view_h = std::max(1, static_cast<int>(std::round(side / aspect)));
     int view_x = left + (display_w - left - view_w) / 2;
     int view_y = (display_h - view_h) / 2;
-    if (scene.width != view_w || scene.height != view_h) { scene.width = view_w; scene.height = view_h; edited = true; }
+    if (scene.width != view_w || scene.height != view_h) {
+      scene.width = view_w; scene.height = view_h; edited = true; navigation_changed = true;
+    }
     auto mouse = ImGui::GetMousePos();
     double u = (mouse.x * scale_x - view_x) / view_w;
     double v = (mouse.y * scale_y - view_y) / view_h;
@@ -316,16 +322,20 @@ void Application::run() {
       }
       float wheel = ImGui::GetIO().MouseWheel;
       if (wheel != 0) {
-        double factor = wheel > 0 ? 0.9 : 1.1;
+        double factor = std::pow(0.9, wheel);
         double re = scene.re_min + u * re_range, im = scene.im_min + v * im_range;
         scene.re_min = re - u * re_range * factor; scene.re_max = scene.re_min + re_range * factor;
         scene.im_min = im - v * im_range * factor; scene.im_max = scene.im_min + im_range * factor;
         edited = true;
+        navigation_changed = true;
       } else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
         auto delta = ImGui::GetIO().MouseDelta;
-        double re = delta.x * scale_x * re_range / view_w, im = delta.y * scale_y * im_range / view_h;
-        scene.re_min -= re; scene.re_max -= re; scene.im_min -= im; scene.im_max -= im;
-        edited = true;
+        if (delta.x != 0 || delta.y != 0) {
+          double re = delta.x * scale_x * re_range / view_w, im = delta.y * scale_y * im_range / view_h;
+          scene.re_min -= re; scene.re_max -= re; scene.im_min -= im; scene.im_max -= im;
+          edited = true;
+          navigation_changed = true;
+        }
       }
       if (scene.mode == 1 && image && image_revision == revision.load() && !waiting && !changed &&
           ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
@@ -333,13 +343,16 @@ void Application::run() {
         scene.mode = 2;
         scene.re_min = -2; scene.re_max = 2; scene.im_min = -2; scene.im_max = 2;
         edited = true;
+        trace_changed = true;
       }
     }
-    if (edited) { changed = true; trace_changed = true; last_change = std::chrono::steady_clock::now(); }
-    if (changed && std::chrono::steady_clock::now() - last_change >= std::chrono::milliseconds(120)) {
+    if (edited) { changed = true; last_change = std::chrono::steady_clock::now(); }
+    if (changed && (navigation_changed ? !waiting :
+        std::chrono::steady_clock::now() - last_change >= std::chrono::milliseconds(120))) {
       try { request(scene); local_error.clear(); waiting = true; }
       catch (const std::exception& e) { local_error = e.what(); }
       changed = false;
+      navigation_changed = false;
     }
     if (show_inspector) {
       ImGui::Begin("Orbit inspector", &show_inspector);
@@ -384,13 +397,17 @@ void Application::run() {
     glViewport(0, 0, display_w, display_h);
     glClear(GL_COLOR_BUFFER_BIT);
     if (image) {
-      int draw_w = side, draw_h = side;
-      double image_aspect = static_cast<double>(image->scene.width) / image->scene.height;
-      if (image_aspect < 1) draw_w = std::max(1, static_cast<int>(std::round(side * image_aspect)));
-      else draw_h = std::max(1, static_cast<int>(std::round(side / image_aspect)));
-      int draw_x = left + (display_w - left - draw_w) / 2, draw_y = (display_h - draw_h) / 2;
-      glViewport(draw_x, draw_y, draw_w, draw_h);
-      renderer.render_image(image->rgba.data(), image->scene.width, image->scene.height, uploaded);
+      std::array<float, 4> view = {0, 0, 1, 1};
+      double re_range = scene.re_max - scene.re_min, im_range = scene.im_max - scene.im_min;
+      if (re_range > 0 && im_range > 0 && std::isfinite(re_range) && std::isfinite(im_range)) {
+        double image_re = image->scene.re_max - image->scene.re_min;
+        double image_im = image->scene.im_max - image->scene.im_min;
+        view = {static_cast<float>((scene.re_min - image->scene.re_min) / image_re),
+                static_cast<float>((scene.im_min - image->scene.im_min) / image_im),
+                static_cast<float>(re_range / image_re), static_cast<float>(im_range / image_im)};
+      }
+      glViewport(view_x, display_h - view_y - view_h, view_w, view_h);
+      renderer.render_image(image->rgba.data(), image->scene.width, image->scene.height, uploaded, view);
       if (show_inspector && orbit.size() > 1 && !waiting && !changed && local_error.empty() && worker_error.empty()) {
         auto draw = ImGui::GetForegroundDrawList();
         auto map = [&](complex_t z) {

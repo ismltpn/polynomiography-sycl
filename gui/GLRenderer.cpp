@@ -17,8 +17,11 @@ static const char* f_shader = R"(#version 450 core
 out vec4 FragColor;
 in vec2 TexCoords;
 uniform sampler2D screenTexture; // This is your SYCL data
+uniform vec4 view_transform;
 void main() {
-    FragColor = texture(screenTexture, TexCoords);
+    vec2 uv = TexCoords * view_transform.zw + view_transform.xy;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) discard;
+    FragColor = texture(screenTexture, uv);
 })";
 
 static std::expected<void, std::string> check_compile_errors(GLuint shader, const std::string& type);
@@ -58,8 +61,8 @@ void GLRenderer::init(uint32_t width, uint32_t height) {
   glBindTexture(GL_TEXTURE_2D, tex);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
   glBindTexture(GL_TEXTURE_2D, 0);
   glDeleteShader(vs);
@@ -81,7 +84,8 @@ void GLRenderer::render_buffer(const ComputeBuffer* buffer, bool updated) {
   render_image(static_cast<const unsigned char*>(buffer->read_ptr()), dims.width, dims.height, updated);
 }
 
-void GLRenderer::render_image(const unsigned char* pixels, uint32_t w, uint32_t h, bool updated) {
+void GLRenderer::render_image(const unsigned char* pixels, uint32_t w, uint32_t h, bool updated,
+                              std::array<float, 4> view) {
   if (!initialized) { throw std::runtime_error("GLRenderer error, not initialized!"); }
   if (this->width == 0 || this->height == 0) {
     std::println("Error: Renderer dimensions are zero!");
@@ -89,6 +93,7 @@ void GLRenderer::render_image(const unsigned char* pixels, uint32_t w, uint32_t 
   }
   glUseProgram(shader_program);
   glUniform1i(glGetUniformLocation(shader_program, "screenTexture"), 0);
+  glUniform4fv(glGetUniformLocation(shader_program, "view_transform"), 1, view.data());
   // GLint widthLoc = glGetUniformLocation(shader_program, "width");
   // glUniform1ui(widthLoc, width);
   glActiveTexture(GL_TEXTURE0);
