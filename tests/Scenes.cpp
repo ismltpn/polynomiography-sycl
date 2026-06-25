@@ -8,6 +8,7 @@ using namespace PolynomiographyCore;
 
 int main() {
   SceneConfig scene;
+  assert(scene.color_scale == scene.max_iters);
   scene.width = 16;
   scene.height = 16;
   auto path = std::filesystem::temp_directory_path() / "polynomiography-scene-test.json";
@@ -68,17 +69,56 @@ int main() {
   auto mixed = polynomial_roots(Polynomial({0, 0, -1, 1}));
   assert(mixed.size() == 2);
   scene.method = 0;
-  scene.coloring = 3;
-  scene.channels[1].enabled = false;
-  scene.channels[2].max_iters = 17;
-  auto rgb = render_scene(scene);
-  for (size_t i = 0; i < rgb.rgba.size(); i += 4) assert(rgb.rgba[i + 1] == 0);
+  scene.coeffs = {-1, 1};
+  scene.coloring = 0;
+  scene.color_scale = 4;
+  auto image = render_scene(scene);
+  auto samples = image.samples.data();
+  for (auto sample : image.samples) assert(sample.converged && sample.iter_count == 1);
+  assert(image.rgba[0] == 63 && image.rgba[1] == 0 && image.rgba[2] == 0);
+  scene.inverted = true;
+  assert(same_calculation(image.scene, scene));
+  colorize(image, scene);
+  assert(image.rgba[0] == 191 && image.samples.data() == samples);
+  scene.inverted = false;
+  scene.gradient_end = {0, 0, 1};
+  colorize(image, scene);
+  assert(image.rgba[0] == 0 && image.rgba[2] == 63);
+  scene.color_scale = 1;
+  scene.coloring = 1;
+  scene.palette = 0;
+  colorize(image, scene);
+  assert(image.rgba[0] == 255 && std::abs(image.rgba[1] - 239) <= 1 && std::abs(image.rgba[2] - 208) <= 1);
+  for (size_t palette = 0; palette < std::size(palette_names); ++palette) {
+    scene.palette = palette;
+    scene.gradient_start = {0.1f, 0.2f, 0.3f};
+    scene.color_offset = 0.125;
+    scene.basin_shading = false;
+    save_scene(scene, path.string());
+    auto restored = load_scene(path.string());
+    assert(restored.palette == scene.palette && restored.gradient_start == scene.gradient_start &&
+           restored.gradient_end == scene.gradient_end && restored.color_scale == scene.color_scale &&
+           restored.color_offset == scene.color_offset && !restored.basin_shading);
+    colorize(image, restored);
+    assert(image.samples.data() == samples && image.samples[0].iter_count == 1);
+  }
+  scene.coloring = 2;
+  colorize(image, scene);
+  auto basin_color = image.rgba;
+  scene.palette = 0;
+  colorize(image, scene);
+  assert(image.rgba != basin_color && image.roots_ready);
+  auto bad_color = scene;
+  bad_color.palette = 99;
+  rejected = false;
+  try { colorize(image, bad_color); } catch (const std::invalid_argument&) { rejected = true; }
+  assert(rejected);
   auto png = path.string() + ".png";
-  export_image(rgb, png);
+  export_image(image, png);
   std::vector<unsigned char> bytes;
   unsigned width, height;
   assert(lodepng::decode(bytes, width, height, png) == 0);
-  assert(width == 16 && height == 16 && bytes == rgb.rgba);
+  assert(width == 16 && height == 16 && bytes == image.rgba);
   bool cancelled = false;
   try { render_scene(scene, nullptr, [] { return true; }); }
   catch (const std::runtime_error&) { cancelled = true; }
@@ -91,8 +131,21 @@ int main() {
     auto orbit = trace_orbit(scene);
     assert(!orbit.empty() && image.rgba.size() == 1024);
   }
+  scene.coloring = 0;
+  save_scene(scene, path.string());
+  std::ifstream saved(path);
+  std::string legacy((std::istreambuf_iterator<char>(saved)), {});
+  legacy.replace(legacy.find("\"version\": 2"), 12, "\"version\": 1");
+  saved.close();
+  { std::ofstream out(path); out << legacy; }
+  assert(load_scene(path.string()).color_scale == scene.max_iters);
+  legacy.replace(legacy.find("\"coloring\": \"gradient\""), 22, "\"coloring\": \"rgb\"");
+  { std::ofstream out(path); out << legacy; }
+  rejected = false;
+  try { load_scene(path.string()); } catch (const std::invalid_argument&) { rejected = true; }
+  assert(rejected);
   std::ofstream invalid(path);
-  invalid << "{\"version\":2}";
+  invalid << "{\"version\":99}";
   invalid.close();
   rejected = false;
   try { load_scene(path.string()); } catch (const std::exception&) { rejected = true; }

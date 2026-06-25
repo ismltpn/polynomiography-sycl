@@ -214,7 +214,7 @@ void Application::run() {
         ImGui::SameLine();
         if (ImGui::Button("z^4 - 1")) { scene.coeffs = {-1, 0, 0, 0, 1}; edited = true; }
       }
-      if (scene.coloring != 3) edited |= ImGui::InputDouble("Tolerance", &scene.tolerance, 0, 0, "%.8g");
+      edited |= ImGui::InputDouble("Tolerance", &scene.tolerance, 0, 0, "%.8g");
       if ((scene.method == 2 || scene.method == 4 || scene.method == 5) && ImGui::CollapsingHeader("Initial guesses")) {
         edited |= ImGui::InputDouble("Offset 1 real", &scene.offset1.re);
         edited |= ImGui::InputDouble("Offset 1 imaginary", &scene.offset1.im);
@@ -225,7 +225,10 @@ void Application::run() {
       edited |= ImGui::InputDouble("c real", &scene.julia.re);
       edited |= ImGui::InputDouble("c imaginary", &scene.julia.im);
     }
-    if (scene.mode != 0 || scene.coloring != 3) edited |= ImGui::InputInt("Iteration limit", &scene.max_iters);
+    if (ImGui::InputInt("Iteration limit", &scene.max_iters)) {
+      scene.color_scale = scene.max_iters;
+      edited = true;
+    }
     if (ImGui::CollapsingHeader("View")) {
       edited |= ImGui::InputDouble("Real min", &scene.re_min);
       edited |= ImGui::InputDouble("Real max", &scene.re_max);
@@ -234,20 +237,26 @@ void Application::run() {
       if (ImGui::Button("Reset view")) { scene.re_min = -2; scene.re_max = 2; scene.im_min = -2; scene.im_max = 2; edited = true; }
     }
     if (ImGui::CollapsingHeader("Color", ImGuiTreeNodeFlags_DefaultOpen)) {
-      edited |= ImGui::Combo("Coloring", &scene.coloring, coloring_names, scene.mode == 0 ? 4 : 2);
-      if (scene.coloring == 1) edited |= ImGui::Combo("Palette", &scene.palette, palette_names, 4);
-      if (scene.coloring < 2) edited |= ImGui::Checkbox("Invert", &scene.inverted);
-      if (scene.mode == 0 && scene.coloring == 3) {
-        for (int i = 0; i < 3; ++i) {
-          ImGui::PushID(i);
-          ImGui::SeparatorText(i == 0 ? "Red" : i == 1 ? "Green" : "Blue");
-          edited |= ImGui::Checkbox("Enabled", &scene.channels[i].enabled);
-          edited |= ImGui::InputInt("Iterations", &scene.channels[i].max_iters);
-          edited |= ImGui::InputDouble("Tolerance", &scene.channels[i].tolerance, 0, 0, "%.8g");
-          edited |= ImGui::Checkbox("Inverted", &scene.channels[i].inverted);
-          ImGui::PopID();
+      edited |= ImGui::Combo("Coloring", &scene.coloring, coloring_names, scene.mode == 0 ? 3 : 2);
+      if (scene.coloring == 0) {
+        if (ImGui::BeginCombo("Preset", "Choose...")) {
+          const char* names[] = {"Red", "Green", "Blue", "Cyan", "Magenta", "Yellow", "White", "Python purple"};
+          const std::array<float, 3> colors[] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 1, 1},
+                                               {1, 0, 1}, {1, 1, 0}, {1, 1, 1}, {0.5f, 0, 1}};
+          for (size_t i = 0; i < std::size(names); ++i) if (ImGui::Selectable(names[i])) {
+            scene.gradient_start = {0, 0, 0}; scene.gradient_end = colors[i]; edited = true;
+          }
+          ImGui::EndCombo();
         }
+        edited |= ImGui::ColorEdit3("From", scene.gradient_start.data(), ImGuiColorEditFlags_NoInputs);
+        edited |= ImGui::ColorEdit3("To", scene.gradient_end.data(), ImGuiColorEditFlags_NoInputs);
+      } else {
+        edited |= ImGui::Combo("Palette", &scene.palette, palette_names, std::size(palette_names));
       }
+      edited |= ImGui::Checkbox("Invert", &scene.inverted);
+      edited |= ImGui::InputDouble("Color scale", &scene.color_scale, 0.5, 1, "%.3g");
+      edited |= ImGui::InputDouble("Color offset", &scene.color_offset, 0.01, 0.1, "%.3g");
+      if (scene.coloring == 2) edited |= ImGui::Checkbox("Iteration shading", &scene.basin_shading);
     }
     ImGui::Checkbox("Orbit inspector", &show_inspector);
     ImGui::TextWrapped("Click the image to inspect a point. Drag to pan, scroll to zoom.");
@@ -358,16 +367,13 @@ void Application::run() {
       ImGui::Begin("Orbit inspector", &show_inspector);
       trace_changed |= ImGui::InputDouble("Start real", &scene.selected.re);
       trace_changed |= ImGui::InputDouble("Start imaginary", &scene.selected.im);
-      if (scene.coloring == 3) trace_changed |= ImGui::SliderInt("Channel", &scene.selected_channel, 0, 2);
       if (trace_changed) {
         inspected.reset();
         try {
           orbit = trace_orbit(scene);
           if (scene.mode == 0) {
             inspected = std::visit([&](auto method) {
-              auto channel = scene.channels[scene.selected_channel];
-              return method.solve(scene.selected, Polynomial(scene.coeffs), scene.coloring == 3 ? channel.max_iters : scene.max_iters,
-                                  scene.coloring == 3 ? channel.tolerance : scene.tolerance);
+              return method.solve(scene.selected, Polynomial(scene.coeffs), scene.max_iters, scene.tolerance);
             }, make_solver(scene));
           }
           local_error.clear();
@@ -440,7 +446,7 @@ void Application::run() {
       unsigned code = lodepng::encode(capture_path, flipped, display_w, display_h);
       if (code) throw std::runtime_error(lodepng_error_text(code));
       auto captured = image->scene;
-      captured.selected = scene.selected; captured.selected_channel = scene.selected_channel;
+      captured.selected = scene.selected;
       save_scene(captured, capture_path + ".json");
       glfwSetWindowShouldClose(m_window, GLFW_TRUE);
     }

@@ -7,7 +7,7 @@ namespace PolynomiographyCore {
 
 struct RenderData {
   SceneConfig scene;
-  std::array<std::vector<IterResult>, 3> samples;
+  std::vector<IterResult> samples;
   std::vector<unsigned char> rgba;
   std::vector<complex_t> roots;
   bool roots_ready = false;

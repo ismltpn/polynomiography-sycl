@@ -11,8 +11,9 @@ namespace PolynomiographyCore {
 
 static const char* methods[] = {"newton", "halley", "secant", "steffensen", "muller", "inverse_quadratic"};
 static const char* modes[] = {"root", "mandelbrot", "julia"};
-static const char* colors[] = {"gradient", "palette", "basins", "rgb"};
-static const char* palettes[] = {"ember", "ocean", "cyclic", "grayscale"};
+static const char* colors[] = {"gradient", "palette", "basins"};
+static const char* palettes[] = {"ember", "ocean", "cyclic", "grayscale", "aurora", "copper_jade",
+                                "twilight", "forest", "neon", "ice_fire"};
 
 FractalSolver make_solver(const SceneConfig& scene) {
   switch (scene.method) {
@@ -27,8 +28,8 @@ FractalSolver make_solver(const SceneConfig& scene) {
 }
 
 void validate(const SceneConfig& s) {
-  if (s.mode < 0 || s.mode > 2 || s.method < 0 || s.method > 5 || s.coloring < 0 || s.coloring > 3 ||
-      s.palette < 0 || s.palette > 3 || s.selected_channel < 0 || s.selected_channel > 2) {
+  if (s.mode < 0 || s.mode > 2 || s.method < 0 || s.method > 5 || s.coloring < 0 || s.coloring > 2 ||
+      s.palette < 0 || s.palette >= std::size(palettes)) {
     throw std::invalid_argument("Invalid scene selection");
   }
   if (s.mode != 0 && s.coloring > 1) throw std::invalid_argument("Escape modes use gradient or palette coloring");
@@ -48,9 +49,13 @@ void validate(const SceneConfig& s) {
       static_cast<size_t>(s.width) * s.height > 16777216) {
     throw std::invalid_argument("Image limit is 8192 per side and 16 million pixels");
   }
-  for (auto c : s.channels) {
-    if (c.max_iters < 1 || c.max_iters > 1024 || !std::isfinite(c.tolerance) || c.tolerance <= 0 || c.tolerance > 1) {
-      throw std::invalid_argument("Invalid channel settings");
+  if (!std::isfinite(s.color_scale) || s.color_scale <= 0 || s.color_scale > 4096 ||
+      !std::isfinite(s.color_offset) || std::abs(s.color_offset) > 1) {
+    throw std::invalid_argument("Color scale must be in (0, 4096] and offset in [-1, 1]");
+  }
+  for (auto color : {s.gradient_start, s.gradient_end}) {
+    for (float value : color) {
+      if (!std::isfinite(value) || value < 0 || value > 1) throw std::invalid_argument("Invalid gradient color");
     }
   }
 }
@@ -70,16 +75,14 @@ static int selection(const nlohmann::json& value, const char* const (&names)[N])
 
 void save_scene(const SceneConfig& s, const std::string& path) {
   validate(s);
-  nlohmann::json j = {{"version", 1}, {"mode", modes[s.mode]}, {"method", methods[s.method]},
+  nlohmann::json j = {{"version", 2}, {"mode", modes[s.mode]}, {"method", methods[s.method]},
       {"coefficients", s.coeffs}, {"iterations", s.max_iters}, {"tolerance", s.tolerance},
       {"offsets", {point(s.offset1), point(s.offset2)}}, {"bounds", {s.re_min, s.re_max, s.im_min, s.im_max}},
       {"coloring", colors[s.coloring]}, {"palette", palettes[s.palette]}, {"inverted", s.inverted},
-      {"julia", point(s.julia)}, {"selected", point(s.selected)}, {"selected_channel", s.selected_channel},
+      {"gradient_start", s.gradient_start}, {"gradient_end", s.gradient_end},
+      {"color_scale", s.color_scale}, {"color_offset", s.color_offset}, {"basin_shading", s.basin_shading},
+      {"julia", point(s.julia)}, {"selected", point(s.selected)},
       {"width", s.width}, {"height", s.height}};
-  for (auto c : s.channels) {
-    j["channels"].push_back({{"enabled", c.enabled}, {"inverted", c.inverted},
-                             {"iterations", c.max_iters}, {"tolerance", c.tolerance}});
-  }
   auto temporary = path + ".tmp";
   std::ofstream out(temporary);
   out << j.dump(2) << '\n';
@@ -97,7 +100,11 @@ SceneConfig load_scene(const std::string& path) {
     if (!value.is_number_integer()) throw std::invalid_argument("Expected an integer");
     return value.get<int>();
   };
-  if (integer(j.at("version")) != 1) { throw std::invalid_argument("Unsupported scene version"); }
+  int version = integer(j.at("version"));
+  if (version != 1 && version != 2) { throw std::invalid_argument("Unsupported scene version"); }
+  if (j.at("coloring") == "rgb") {
+    throw std::invalid_argument("Independent RGB scenes need conversion to a gradient with one iteration limit and tolerance");
+  }
   SceneConfig s;
   s.mode = selection(j.at("mode"), modes);
   s.method = selection(j.at("method"), methods);
@@ -113,12 +120,14 @@ SceneConfig load_scene(const std::string& path) {
   s.inverted = j.at("inverted");
   s.julia = read_point(j.at("julia"));
   s.selected = read_point(j.at("selected"));
-  s.selected_channel = integer(j.at("selected_channel"));
   s.width = integer(j.at("width")); s.height = integer(j.at("height"));
-  if (j.at("channels").size() != 3) { throw std::invalid_argument("Expected three channels"); }
-  for (int i = 0; i < 3; ++i) {
-    auto c = j.at("channels").at(i);
-    s.channels[i] = {c.at("enabled"), c.at("inverted"), integer(c.at("iterations")), c.at("tolerance")};
+  if (version == 2) {
+    s.gradient_start = j.at("gradient_start").get<std::array<float, 3>>();
+    s.gradient_end = j.at("gradient_end").get<std::array<float, 3>>();
+    s.color_scale = j.at("color_scale"); s.color_offset = j.at("color_offset");
+    s.basin_shading = j.at("basin_shading");
+  } else {
+    s.color_scale = s.max_iters;
   }
   validate(s);
   return s;
@@ -188,8 +197,8 @@ std::vector<complex_t> trace_orbit(const SceneConfig& scene) {
     }
     return points;
   }
-  int limit = scene.coloring == 3 ? scene.channels[scene.selected_channel].max_iters : scene.max_iters;
-  double tol = scene.coloring == 3 ? scene.channels[scene.selected_channel].tolerance : scene.tolerance;
+  int limit = scene.max_iters;
+  double tol = scene.tolerance;
   std::visit([&](const auto& method) {
     IterState s{scene.selected, scene.selected + scene.offset1, scene.selected + scene.offset2};
     for (int i = 0; i < limit; ++i) {

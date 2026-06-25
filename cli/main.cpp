@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
       else if (flag == "--output") output = value;
       else if (flag == "--width") scene.width = integer(value);
       else if (flag == "--height") scene.height = integer(value);
-      else if (flag == "--iterations") scene.max_iters = integer(value);
+      else if (flag == "--iterations") { scene.max_iters = integer(value); scene.color_scale = scene.max_iters; }
       else if (flag == "--method") scene.method = integer(value);
       else if (flag == "--mode") scene.mode = integer(value);
       else if (flag == "--backend") backend = value;
@@ -63,13 +63,10 @@ int main(int argc, char** argv) {
       auto check = [&](const SceneConfig& config, const char* label) {
         auto host = render_scene(config);
         auto gpu = render_scene(config, &device);
-        int channels = config.mode == 0 && config.coloring == 3 ? 3 : 1;
-        for (int channel = 0; channel < channels; ++channel) {
-          for (size_t i = 0; i < host.samples[channel].size(); ++i) {
-            auto a = host.samples[channel][i], b = gpu.samples[channel][i];
-            if (a.status != b.status || (a.converged && (a.res - b.res).mag() > 1e-3)) {
-              throw std::runtime_error(std::string("CPU/GPU disagreement: ") + label);
-            }
+        for (size_t i = 0; i < host.samples.size(); ++i) {
+          auto a = host.samples[i], b = gpu.samples[i];
+          if (a.status != b.status || (a.converged && (a.res - b.res).mag() > 1e-3)) {
+            throw std::runtime_error(std::string("CPU/GPU disagreement: ") + label);
           }
         }
         std::println("{}: passed (16 x 16)", label);
@@ -78,12 +75,7 @@ int main(int argc, char** argv) {
         tiny.method = method;
         check(tiny, method_names[method]);
       }
-      tiny.method = 0; tiny.coloring = 3;
-      tiny.channels[0].max_iters = 16;
-      tiny.channels[1].max_iters = 32;
-      tiny.channels[2].max_iters = 48;
-      check(tiny, "RGB");
-      tiny.coloring = 1;
+      tiny.method = 0; tiny.coloring = 1;
       for (int mode : {1, 2}) { tiny.mode = mode; check(tiny, mode_names[mode]); }
       return 0;
     }
@@ -101,10 +93,8 @@ int main(int argc, char** argv) {
     if (command == "render" && backend != "gpu") throw std::invalid_argument("Image rendering requires the GPU backend");
     if (command == "benchmark") {
       if (warmup < 0 || warmup > 10 || repeats < 1 || repeats > 20) throw std::invalid_argument("Warmup 0..10, repeats 1..20");
-      int limit = scene.max_iters;
-      if (scene.coloring == 3) for (auto c : scene.channels) limit = std::max(limit, c.max_iters);
-      double work = static_cast<double>(scene.width) * scene.height * (scene.mode == 0 ? std::max(1, Polynomial(scene.coeffs).degree) : 1) * limit *
-                    (warmup + repeats) * (scene.coloring == 3 ? 3 : 1);
+      double work = static_cast<double>(scene.width) * scene.height * (scene.mode == 0 ? std::max(1, Polynomial(scene.coeffs).degree) : 1) * scene.max_iters *
+                    (warmup + repeats);
       if (work > 250000000) throw std::invalid_argument("Benchmark workload too large; reduce size, iterations or repeats");
     }
     std::optional<sycl::queue> queue;

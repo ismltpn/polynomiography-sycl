@@ -17,14 +17,6 @@ namespace PolynomiographyCore {
 using FractalSolver = std::variant<NewtonMethod, HalleyMethod, SecantMethod, SteffensenMethod, MullerMethod,
                                    InverseQuadraticMethod>;
 
-struct ChannelSettings {
-  bool enabled = true;
-  bool inverted = false;
-  int max_iters = 64;
-  double tolerance = 0.001;
-  bool operator==(const ChannelSettings&) const = default;
-};
-
 struct SceneConfig {
   int mode = 0;
   int method = 0;
@@ -40,18 +32,22 @@ struct SceneConfig {
   int coloring = 0;
   int palette = 0;
   bool inverted = false;
-  std::array<ChannelSettings, 3> channels{};
+  std::array<float, 3> gradient_start{0, 0, 0};
+  std::array<float, 3> gradient_end{1, 0, 0};
+  double color_scale = max_iters;
+  double color_offset = 0;
+  bool basin_shading = true;
   complex_t julia{-0.8, 0.156};
   complex_t selected{0.5, 0.5};
-  int selected_channel = 0;
   int width = 1024;
   int height = 1024;
 };
 
 inline const char* method_names[] = {"Newton", "Halley", "Secant", "Steffensen", "Muller", "Inverse quadratic"};
 inline const char* mode_names[] = {"Root finding", "Mandelbrot", "Julia"};
-inline const char* coloring_names[] = {"Gradient", "Palette", "Root basins", "RGB"};
-inline const char* palette_names[] = {"Ember", "Ocean", "Cyclic", "Grayscale"};
+inline const char* coloring_names[] = {"Gradient", "Palette", "Root basins"};
+inline const char* palette_names[] = {"Ember", "Ocean", "Cyclic", "Grayscale", "Aurora", "Copper & Jade",
+                                     "Twilight", "Forest", "Neon", "Ice & Fire"};
 
 FractalSolver make_solver(const SceneConfig& scene);
 void validate(const SceneConfig& scene);
