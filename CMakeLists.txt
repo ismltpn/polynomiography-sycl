@@ -9,6 +9,7 @@ project(PolynomiographySycl CXX C)
 
 # core
 find_package(IntelSYCL REQUIRED)
+find_package(OpenMP REQUIRED COMPONENTS CXX)
 
 add_library(PolynomiographyCore SHARED 
     core/src/Scene.cpp
@@ -29,6 +30,7 @@ target_include_directories(PolynomiographyCore PUBLIC
 )
 target_compile_options(PolynomiographyCore PUBLIC -fsycl)
 target_link_options(PolynomiographyCore PUBLIC -fsycl)
+target_link_libraries(PolynomiographyCore PUBLIC OpenMP::OpenMP_CXX)
 
 file(GLOB_RECURSE PROJECT_SOURCES CONFIGURE_DEPENDS core/*.cpp core/*.hpp gui/*.cpp gui/*.hpp cli/*.cpp tests/*.cpp)
 execute_process(COMMAND git symbolic-ref -q HEAD WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
@@ -98,5 +100,8 @@ if(BUILD_TESTING)
     add_test(NAME scenes COMMAND SceneTests)
 endif()
 
-add_executable(PolynomiographyCli cli/main.cpp)
+add_executable(PolynomiographyCli cli/main.cpp cli/Benchmarks.cpp)
 target_link_libraries(PolynomiographyCli PRIVATE PolynomiographyCore)
+target_include_directories(PolynomiographyCli PRIVATE external/json)
+target_compile_definitions(PolynomiographyCli PRIVATE POLYNOMIOGRAPHY_REVISION="${SOURCE_REVISION}"
+    POLYNOMIOGRAPHY_DIRTY=${SOURCE_DIRTY} POLYNOMIOGRAPHY_BUILD_TYPE="${CMAKE_BUILD_TYPE}")

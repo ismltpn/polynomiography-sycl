@@ -1,4 +1,5 @@
 #include <cassert>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include "Render.hpp"
@@ -25,6 +26,19 @@ int main() {
     auto image = render_scene(scene);
     assert(image.rgba.size() == 16 * 16 * 4);
     assert(image.rgba[3] == 255);
+    for (int threads : {1, 2}) {
+      for (bool soa : {false, true}) {
+        auto other = render_scene(scene, nullptr, {}, nullptr, {threads, false, soa});
+        assert(other.rgba == image.rgba && other.samples.size() == image.samples.size());
+        for (size_t i = 0; i < image.samples.size(); ++i) {
+          auto a = image.samples[i], b = other.samples[i];
+          assert(a.status == b.status && a.iter_count == b.iter_count && a.converged == b.converged &&
+                 a.local_extremum == b.local_extremum);
+          auto equal = [](double a, double b) { return a == b || (std::isnan(a) && std::isnan(b)); };
+          assert(equal(a.res.re, b.res.re) && equal(a.res.im, b.res.im) && equal(a.residual, b.residual));
+        }
+      }
+    }
     for (int color = 0; color < 3; ++color) { scene.coloring = color; colorize(image, scene); }
   }
   for (int method = 0; method < 6; ++method) {
@@ -37,6 +51,9 @@ int main() {
     assert((points.back() - result.res).mag() < 1e-12);
   }
   auto wide = scene;
+  auto large = scene;
+  large.width = 512; large.height = 512; large.method = 0;
+  assert(render_scene(large, nullptr, {}, nullptr, {1, false, true}).samples.size() == 512 * 512);
   wide.width = 32; wide.height = 16;
   auto padded = render_scene(wide);
   assert(padded.scene.width == 16 && padded.scene.height == 16);

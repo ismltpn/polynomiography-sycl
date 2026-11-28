@@ -1,6 +1,7 @@
 #include <cassert>
 #include <vector>
 #include "math/Polynomial.hpp"
+#include "math/DirectPolynomial.hpp"
 #include "methods/iter/NewtonMethod.hpp"
 #include "methods/iter/HalleyMethod.hpp"
 #include "methods/iter/SecantMethod.hpp"
@@ -23,6 +24,17 @@ void check(const S& method) {
 }
 
 int main() {
+  for (int degree : {0, 1, 3, 16, 64, 127}) {
+    std::vector<double> coefficients(degree + 1);
+    for (int i = 0; i <= degree; ++i) coefficients[i] = (i % 2 ? -1.0 : 1.0) / (i + 1);
+    Polynomial horner(coefficients);
+    DirectPolynomial direct(horner);
+    for (complex_t z : {complex_t{}, complex_t{0.5, -0.25}, complex_t{-0.75, 0.5}, complex_t{1}}) {
+      assert((direct.eval(z) - horner.eval(z)).mag() < 1e-10);
+      assert((direct.eval_derive(z) - horner.eval_derive(z)).mag() < 1e-10);
+      assert((direct.eval_second(z) - horner.eval_second(z)).mag() < 1e-10);
+    }
+  }
   check(NewtonMethod{});
   check(HalleyMethod{});
   check(SecantMethod{});

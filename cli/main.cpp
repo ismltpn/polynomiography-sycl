@@ -3,6 +3,8 @@
 #include <fstream>
 #include <optional>
 #include <print>
+#include <omp.h>
+#include "Benchmarks.hpp"
 #include "Render.hpp"
 
 using namespace PolynomiographyCore;
@@ -10,14 +12,16 @@ using namespace PolynomiographyCore;
 int main(int argc, char** argv) {
   try {
     std::string command = argc > 1 ? argv[1] : "help";
-    if (command != "render" && command != "benchmark" && command != "trace" && command != "check-gpu") {
-      std::println("PolynomiographyCli render|benchmark|trace|check-gpu [--scene file.json] [--output path]");
+    if (command != "render" && command != "benchmark" && command != "evaluate" && command != "trace" && command != "check-gpu") {
+      std::println("PolynomiographyCli render|benchmark|evaluate|trace|check-gpu [--scene file.json] [--output path]");
       std::println("  --width N --height N --iterations N --method 0..5 --mode 0..2");
       std::println("  benchmark: --backend cpu|gpu --warmup N --repeats N");
+      std::println("  --threads N --evaluation horner|direct --layout aos|soa");
       std::println("  trace: --real N --imaginary N");
       return command == "help" || command == "--help" ? 0 : 1;
     }
     SceneConfig scene;
+    RenderOptions options;
     scene.width = 256; scene.height = 256;
     std::string output = command == "render" ? "fractal.png" : command == "trace" ? "orbit.csv" : "timings.csv";
     std::string backend = "gpu";
@@ -51,18 +55,28 @@ int main(int argc, char** argv) {
       else if (flag == "--backend") backend = value;
       else if (flag == "--warmup") warmup = integer(value);
       else if (flag == "--repeats") repeats = integer(value);
+      else if (flag == "--threads") options.threads = integer(value);
+      else if (flag == "--evaluation") {
+        if (value != "horner" && value != "direct") throw std::invalid_argument("Evaluation must be horner or direct");
+        options.direct = value == "direct";
+      } else if (flag == "--layout") {
+        if (value != "aos" && value != "soa") throw std::invalid_argument("Layout must be aos or soa");
+        options.soa = value == "soa";
+      }
       else if (flag == "--real") scene.selected.re = number(value);
       else if (flag == "--imaginary") scene.selected.im = number(value);
       else throw std::invalid_argument("Unknown option: " + flag);
     }
     validate(scene);
+    if (options.threads < 1 || options.threads > omp_get_num_procs()) throw std::invalid_argument("Invalid CPU thread count");
+    if (backend == "gpu" && options.threads != 1) throw std::invalid_argument("CPU threads apply to the CPU backend");
     if (command == "check-gpu") {
       SceneConfig tiny;
       tiny.width = 16; tiny.height = 16;
       auto device = make_gpu_queue();
       auto check = [&](const SceneConfig& config, const char* label) {
         auto host = render_scene(config);
-        auto gpu = render_scene(config, &device);
+        auto gpu = render_scene(config, &device, {}, nullptr, options);
         for (size_t i = 0; i < host.samples.size(); ++i) {
           auto a = host.samples[i], b = gpu.samples[i];
           if (a.status != b.status || (a.converged && (a.res - b.res).mag() > 1e-3)) {
@@ -91,34 +105,41 @@ int main(int argc, char** argv) {
     }
     if (backend != "cpu" && backend != "gpu") throw std::invalid_argument("Backend must be cpu or gpu");
     if (command == "render" && backend != "gpu") throw std::invalid_argument("Image rendering requires the GPU backend");
-    if (command == "benchmark") {
+    if (command == "benchmark" || command == "evaluate") {
       if (warmup < 0 || warmup > 10 || repeats < 1 || repeats > 20) throw std::invalid_argument("Warmup 0..10, repeats 1..20");
-      double work = static_cast<double>(scene.width) * scene.height * (scene.mode == 0 ? std::max(1, Polynomial(scene.coeffs).degree) : 1) * scene.max_iters *
+      double work = static_cast<double>(scene.width) * scene.height * (command == "evaluate" || scene.mode == 0 ? std::max(1, Polynomial(scene.coeffs).degree) : 1) * (command == "evaluate" ? 3 : scene.max_iters) *
                     (warmup + repeats);
       if (work > 250000000) throw std::invalid_argument("Benchmark workload too large; reduce size, iterations or repeats");
     }
     std::optional<sycl::queue> queue;
     if (backend == "gpu") queue.emplace(make_gpu_queue());
     auto q = queue ? &*queue : nullptr;
+    if (command == "evaluate") {
+      benchmark_polynomial(scene, options, q, warmup, repeats, output);
+      return 0;
+    }
     if (command == "render") {
-      auto image = render_scene(scene, q);
+      auto image = render_scene(scene, q, {}, nullptr, options);
       export_image(image, output);
       std::println("{} | compute {:.3f} ms", image.device, image.compute_ms);
       return 0;
     }
     std::ofstream out(output);
     out.precision(17);
-    out << "run,backend,compute_ms,kernel_ms,color_ms,wall_ms\n";
+    out << "run,backend,compute_ms,kernel_ms,color_ms,wall_ms,threads,evaluation,layout,allocation_ms,solve_ms,readback_ms,result_bytes,working_bytes\n";
     std::vector<double> times;
     RenderData image;
     for (int i = -warmup; i < repeats; ++i) {
       auto start = std::chrono::steady_clock::now();
-      image = render_scene(scene, q);
+      image = render_scene(scene, q, {}, nullptr, options);
       double wall = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
       if (i >= 0) {
         out << i << ',' << backend << ',' << image.compute_ms << ',';
         if (image.profiling) out << image.kernel_ms;
-        out << ',' << image.color_ms << ',' << wall << '\n';
+        out << ',' << image.color_ms << ',' << wall << ',' << options.threads << ','
+            << (options.direct ? "direct" : "horner") << ',' << (options.soa ? "soa" : "aos") << ','
+            << image.allocation_ms << ',' << image.solve_ms << ',' << image.readback_ms << ','
+            << image.result_bytes << ',' << image.working_bytes << '\n';
         times.push_back(image.compute_ms);
       }
     }
