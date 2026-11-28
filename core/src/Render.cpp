@@ -52,56 +52,30 @@ static IterResult escape(complex_t pixel, int mode, complex_t julia, int limit) 
       z.mag() > radius ? IterStatus::Escaped : IterStatus::Limit};
 }
 
-struct SampleArrays {
-  double* re = nullptr;
-  double* im = nullptr;
-  int* iter_count = nullptr;
-  bool* converged = nullptr;
-  bool* local_extremum = nullptr;
-  double* residual = nullptr;
-  IterStatus* status = nullptr;
-
-  void set(size_t i, const IterResult& value) const {
-    re[i] = value.res.re; im[i] = value.res.im; iter_count[i] = value.iter_count;
-    converged[i] = value.converged; local_extremum[i] = value.local_extremum;
-    residual[i] = value.residual; status[i] = value.status;
-  }
-  IterResult get(size_t i) const {
-    return {{re[i], im[i]}, iter_count[i], converged[i], local_extremum[i], residual[i], status[i]};
-  }
-};
-
-class ArrayStorage {
- public:
-  SampleArrays values;
-  ArrayStorage(size_t count, sycl::queue* queue) : queue(queue) {
-    try {
-      values.re = allocate<double>(count); values.im = allocate<double>(count);
-      values.iter_count = allocate<int>(count); values.converged = allocate<bool>(count);
-      values.local_extremum = allocate<bool>(count); values.residual = allocate<double>(count);
-      values.status = allocate<IterStatus>(count);
-    } catch (...) { release(); throw; }
-  }
-  ~ArrayStorage() { release(); }
-  ArrayStorage(const ArrayStorage&) = delete;
-  ArrayStorage& operator=(const ArrayStorage&) = delete;
-
- private:
-  sycl::queue* queue;
-  template <typename T> T* allocate(size_t count) {
-    auto ptr = queue ? sycl::malloc_shared<T>(count, *queue) : new T[count];
+SampleBuffer::SampleBuffer(size_t count, bool soa, sycl::queue* queue) : count(count), soa(soa) {
+  size_t stride = soa ? 3 * sizeof(double) + sizeof(int) + sizeof(IterStatus) + 2 * sizeof(bool) : sizeof(IterResult);
+  if (!count || count > 512ull * 1024 * 1024 / stride) throw std::invalid_argument("Invalid sample allocation size");
+  byte_count = count * stride;
+  if (queue) {
+    auto ptr = sycl::aligned_alloc_shared(64, byte_count, *queue);
     if (!ptr) throw std::bad_alloc();
-    return ptr;
+    storage = std::shared_ptr<void>(ptr, [q = *queue](void* p) { sycl::free(p, q); });
+  } else {
+    auto ptr = ::operator new(byte_count, std::align_val_t{64});
+    storage = std::shared_ptr<void>(ptr, [](void* p) { ::operator delete(p, std::align_val_t{64}); });
   }
-  template <typename T> void free(T* ptr) {
-    if (!ptr) return;
-    if (queue) sycl::free(ptr, *queue); else delete[] ptr;
-  }
-  void release() {
-    free(values.re); free(values.im); free(values.iter_count); free(values.converged);
-    free(values.local_extremum); free(values.residual); free(values.status);
-  }
-};
+}
+
+SampleArrays SampleBuffer::arrays() const {
+  if (!storage) return {};
+  auto re = static_cast<double*>(storage.get());
+  auto im = re + count;
+  auto residual = im + count;
+  auto iter_count = reinterpret_cast<int*>(residual + count);
+  auto status = reinterpret_cast<IterStatus*>(iter_count + count);
+  auto converged = reinterpret_cast<bool*>(status + count);
+  return {re, im, residual, iter_count, status, converged, converged + count};
+}
 
 RenderData render_scene(const SceneConfig& input, sycl::queue* queue, const std::function<bool()>& cancelled,
                         const RenderData* previous, const RenderOptions& options) {
@@ -138,12 +112,12 @@ RenderData render_scene(const SceneConfig& input, sycl::queue* queue, const std:
   data.profiling = queue && queue->has_property<sycl::property::queue::enable_profiling>();
   size_t soa_size = 3 * sizeof(double) + sizeof(int) + 2 * sizeof(bool) + sizeof(IterStatus);
   data.result_bytes = count * (options.soa ? soa_size : sizeof(IterResult));
-  data.working_bytes = count * sizeof(IterResult) + (queue || options.soa ? data.result_bytes : 0);
+  data.working_bytes = data.result_bytes;
   auto start = std::chrono::steady_clock::now();
   auto elapsed = [](auto time) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - time).count(); };
   if (cancelled && cancelled()) throw std::runtime_error("Render cancelled");
   auto allocated = std::chrono::steady_clock::now();
-  data.samples.resize(count);
+  data.samples = SampleBuffer(count, options.soa, queue);
   data.allocation_ms = elapsed(allocated);
   int limit = s.max_iters, width = s.width;
   double tol = s.tolerance, re_min = s.re_min, im_min = s.im_min;
@@ -195,28 +169,10 @@ RenderData render_scene(const SceneConfig& input, sycl::queue* queue, const std:
     data.solve_ms = elapsed(solve_start);
   };
   if (options.soa) {
-    allocated = std::chrono::steady_clock::now();
-    ArrayStorage storage(count, queue);
-    data.allocation_ms += elapsed(allocated);
-    auto values = storage.values;
+    auto values = data.samples.arrays();
     run([=](size_t i, const IterResult& value) { values.set(i, value); });
-    auto read = std::chrono::steady_clock::now();
-    for (size_t i = 0; i < count; ++i) data.samples[i] = values.get(i);
-    data.readback_ms = elapsed(read);
-  } else if (queue) {
-    allocated = std::chrono::steady_clock::now();
-    auto ptr = sycl::malloc_shared<IterResult>(count, *queue);
-    if (!ptr) throw std::bad_alloc();
-    data.allocation_ms += elapsed(allocated);
-    try {
-      run([=](size_t i, const IterResult& value) { ptr[i] = value; });
-      auto read = std::chrono::steady_clock::now();
-      std::copy(ptr, ptr + count, data.samples.begin());
-      data.readback_ms = elapsed(read);
-    } catch (...) { sycl::free(ptr, *queue); throw; }
-    sycl::free(ptr, *queue);
   } else {
-    auto ptr = data.samples.data();
+    auto ptr = data.samples.records();
     run([=](size_t i, const IterResult& value) { ptr[i] = value; });
   }
   data.compute_ms = elapsed(start);
@@ -261,7 +217,7 @@ void colorize(RenderData& data, const SceneConfig& input) {
   auto s = fit_image(input);
   if (!same_calculation(data.scene, s)) throw std::invalid_argument("Cannot recolor different calculations");
   size_t count = static_cast<size_t>(s.width) * s.height;
-  data.rgba.assign(count * 4, 0);
+  data.rgba.resize(count * 4);
   if (s.mode == 0 && s.coloring == 2 && !data.roots_ready) {
     data.roots = polynomial_roots(Polynomial(s.coeffs));
     data.roots_ready = true;
@@ -272,39 +228,53 @@ void colorize(RenderData& data, const SceneConfig& input) {
       if (i != j) separations[i] = std::min(separations[i], (data.roots[i] - data.roots[j]).mag());
     }
   }
-  for (size_t i = 0; i < count; ++i) {
-    auto sample = data.samples[i];
-    double t = std::clamp(sample.iter_count / s.color_scale + s.color_offset, 0.0, 1.0);
-    if (s.inverted) t = 1 - t;
-    std::array<double, 3> rgb{};
-    if (s.coloring == 0) {
-      for (int c = 0; c < 3; ++c) rgb[c] = s.gradient_start[c] + (s.gradient_end[c] - s.gradient_start[c]) * t;
-    } else if (s.coloring == 1) {
-      rgb = palette(t, s.palette);
-    } else {
-      int matched = -1;
-      if (sample.converged) {
-        for (size_t r = 0; r < data.roots.size(); ++r) {
-          double separation = separations[r];
-          double radius = std::min(0.25 * separation, std::max(1e-6, std::sqrt(s.tolerance)) * (1 + data.roots[r].mag()));
-          if (separation > 1e-4 * (1 + data.roots[r].mag()) && (sample.res - data.roots[r]).mag() <= radius) {
-            if (matched != -1) { matched = -1; break; }
-            matched = r;
+  auto paint = [&]<int Coloring>(auto sample_at) {
+    for (size_t i = 0; i < count; ++i) {
+      auto sample = sample_at(i);
+      double t = std::clamp(sample.iter_count / s.color_scale + s.color_offset, 0.0, 1.0);
+      if (s.inverted) t = 1 - t;
+      std::array<double, 3> rgb{};
+      if constexpr (Coloring == 0) {
+        for (int c = 0; c < 3; ++c) rgb[c] = s.gradient_start[c] + (s.gradient_end[c] - s.gradient_start[c]) * t;
+      } else if constexpr (Coloring == 1) {
+        rgb = palette(t, s.palette);
+      } else {
+        int matched = -1;
+        if (sample.converged) {
+          for (size_t r = 0; r < data.roots.size(); ++r) {
+            double separation = separations[r];
+            double radius = std::min(0.25 * separation, std::max(1e-6, std::sqrt(s.tolerance)) * (1 + data.roots[r].mag()));
+            if (separation > 1e-4 * (1 + data.roots[r].mag()) && (sample.res - data.roots[r]).mag() <= radius) {
+              if (matched != -1) { matched = -1; break; }
+              matched = r;
+            }
           }
         }
+        if (matched < 0) {
+          rgb = {0.12, 0.12, 0.12};
+        } else {
+          double position = 0.15 + 0.7 * matched / std::max<size_t>(1, data.roots.size() - 1) + s.color_offset;
+          rgb = palette(s.inverted ? 1 - position : position, s.palette);
+          if (s.basin_shading) for (auto& value : rgb) value *= 0.4 + 0.6 * (1 - t);
+        }
       }
-      if (matched < 0) {
-        rgb = {0.12, 0.12, 0.12};
-      } else {
-        double position = 0.15 + 0.7 * matched / std::max<size_t>(1, data.roots.size() - 1) + s.color_offset;
-        rgb = palette(s.inverted ? 1 - position : position, s.palette);
-        if (s.basin_shading) for (auto& value : rgb) value *= 0.4 + 0.6 * (1 - t);
-      }
+      if (s.mode == 0 && !sample.converged) rgb = {0.08, 0.08, 0.1};
+      if (s.mode != 0 && sample.status != IterStatus::Escaped) rgb = {};
+      for (int c = 0; c < 3; ++c) data.rgba[i * 4 + c] = static_cast<unsigned char>(std::clamp(rgb[c], 0.0, 1.0) * 255);
+      data.rgba[i * 4 + 3] = 255;
     }
-    if (s.mode == 0 && !sample.converged) rgb = {0.08, 0.08, 0.1};
-    if (s.mode != 0 && sample.status != IterStatus::Escaped) rgb = {};
-    for (int c = 0; c < 3; ++c) data.rgba[i * 4 + c] = static_cast<unsigned char>(std::clamp(rgb[c], 0.0, 1.0) * 255);
-    data.rgba[i * 4 + 3] = 255;
+  };
+  auto dispatch = [&](auto sample_at) {
+    if (s.coloring == 0) paint.template operator()<0>(sample_at);
+    else if (s.coloring == 1) paint.template operator()<1>(sample_at);
+    else paint.template operator()<2>(sample_at);
+  };
+  if (data.samples.is_soa()) {
+    auto values = data.samples.arrays();
+    dispatch([=](size_t i) { return values.get(i); });
+  } else {
+    auto ptr = data.samples.records();
+    dispatch([=](size_t i) { return ptr[i]; });
   }
   data.scene = s;
   data.output_width = input.width;

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <functional>
+#include <memory>
+#include <optional>
 #include "Scene.hpp"
 
 namespace PolynomiographyCore {
@@ -8,13 +10,51 @@ namespace PolynomiographyCore {
 struct RenderOptions {
   int threads = 1;
   bool direct = false;
-  bool soa = false;
+  bool soa = true;
+};
+
+struct SampleArrays {
+  double* re = nullptr;
+  double* im = nullptr;
+  double* residual = nullptr;
+  int* iter_count = nullptr;
+  IterStatus* status = nullptr;
+  bool* converged = nullptr;
+  bool* local_extremum = nullptr;
+
+  void set(size_t i, const IterResult& value) const {
+    re[i] = value.res.re; im[i] = value.res.im; residual[i] = value.residual;
+    iter_count[i] = value.iter_count; status[i] = value.status;
+    converged[i] = value.converged; local_extremum[i] = value.local_extremum;
+  }
+  IterResult get(size_t i) const {
+    return {{re[i], im[i]}, iter_count[i], converged[i], local_extremum[i], residual[i], status[i]};
+  }
+};
+
+class SampleBuffer {
+ public:
+  SampleBuffer() = default;
+  SampleBuffer(size_t count, bool soa, sycl::queue* queue);
+  size_t size() const { return count; }
+  size_t bytes() const { return byte_count; }
+  void* data() const { return storage.get(); }
+  bool is_soa() const { return soa; }
+  SampleArrays arrays() const;
+  IterResult* records() const { return static_cast<IterResult*>(storage.get()); }
+  IterResult operator[](size_t i) const { return soa ? arrays().get(i) : records()[i]; }
+
+ private:
+  std::shared_ptr<void> storage;
+  size_t count = 0;
+  size_t byte_count = 0;
+  bool soa = true;
 };
 
 struct RenderData {
   SceneConfig scene;
   RenderOptions options;
-  std::vector<IterResult> samples;
+  SampleBuffer samples;
   std::vector<unsigned char> rgba;
   std::vector<complex_t> roots;
   bool roots_ready = false;

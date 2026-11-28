@@ -22,6 +22,7 @@ int main(int argc, char** argv) {
     }
     SceneConfig scene;
     RenderOptions options;
+    if (command == "evaluate") options.soa = false;
     scene.width = 256; scene.height = 256;
     std::string output = command == "render" ? "fractal.png" : command == "trace" ? "orbit.csv" : "timings.csv";
     std::string backend = "gpu";

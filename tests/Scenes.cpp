@@ -91,7 +91,7 @@ int main() {
   scene.color_scale = 4;
   auto image = render_scene(scene);
   auto samples = image.samples.data();
-  for (auto sample : image.samples) assert(sample.converged && sample.iter_count == 1);
+  for (size_t i = 0; i < image.samples.size(); ++i) assert(image.samples[i].converged && image.samples[i].iter_count == 1);
   assert(image.rgba[0] == 63 && image.rgba[1] == 0 && image.rgba[2] == 0);
   scene.inverted = true;
   assert(same_calculation(image.scene, scene));
