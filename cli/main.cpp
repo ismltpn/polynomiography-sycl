@@ -114,9 +114,10 @@ int main(int argc, char** argv) {
     if (command == "render" && backend != "gpu") throw std::invalid_argument("Image rendering requires the GPU backend");
     if (command == "benchmark" || command == "evaluate") {
       if (warmup < 0 || warmup > 10 || repeats < 1 || repeats > 20) throw std::invalid_argument("Warmup 0..10, repeats 1..20");
-      double work = static_cast<double>(scene.width) * scene.height * (command == "evaluate" || scene.mode == 0 ? std::max(1, Polynomial(scene.coeffs).degree) : 1) * (command == "evaluate" ? 3 : scene.max_iters) *
-                    (warmup + repeats);
-      if (work > 250000000) throw std::invalid_argument("Benchmark workload too large; reduce size, iterations or repeats");
+      double work = static_cast<double>(scene.width) * scene.height * (command == "evaluate" || scene.mode == 0 ? std::max(1, Polynomial(scene.coeffs).degree) : 1) * (command == "evaluate" ? 3 : scene.max_iters);
+      if (work > 4000000000 || work * (warmup + repeats) > 16000000000) {
+        throw std::invalid_argument("Benchmark workload too large; reduce size, iterations or repeats");
+      }
     }
     std::optional<sycl::queue> queue;
     if (backend == "gpu") queue.emplace(make_gpu_queue());

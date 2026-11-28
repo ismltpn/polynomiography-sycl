@@ -55,7 +55,7 @@ static IterResult escape(complex_t pixel, int mode, complex_t julia, int limit) 
 SampleBuffer::SampleBuffer(size_t count, bool soa, sycl::queue* queue)
     : count(count), soa(soa), queue(queue ? std::optional<sycl::queue>(*queue) : std::nullopt) {
   size_t stride = soa ? 3 * sizeof(double) + sizeof(int) + sizeof(IterStatus) + 2 * sizeof(bool) : sizeof(IterResult);
-  if (!count || count > 512ull * 1024 * 1024 / stride) throw std::invalid_argument("Invalid sample allocation size");
+  if (!count || count > 1024ull * 1024 * 1024 / stride) throw std::invalid_argument("Invalid sample allocation size");
   byte_count = count * stride;
   if (queue) {
     auto ptr = sycl::aligned_alloc_shared(64, byte_count, *queue);
@@ -112,8 +112,8 @@ RenderData render_scene(const SceneConfig& input, sycl::queue* queue, const std:
   auto s = fit_image(input);
   Polynomial polynomial(s.coeffs);
   size_t count = static_cast<size_t>(s.width) * s.height;
-  if (count * sizeof(IterResult) > 512ull * 1024 * 1024) {
-    throw std::runtime_error("Scene exceeds the 512 MiB sample budget; reduce the image size");
+  if (count * sizeof(IterResult) > 1024ull * 1024 * 1024) {
+    throw std::runtime_error("Scene exceeds the 1 GiB sample budget; reduce the image size");
   }
   if (queue) {
     auto device = queue->get_device();
