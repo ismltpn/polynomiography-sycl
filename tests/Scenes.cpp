@@ -21,6 +21,40 @@ int main() {
   try { validate(scene); } catch (const std::invalid_argument&) { rejected = true; }
   assert(rejected);
   scene = loaded;
+  RenderWorkspace workspace;
+  auto first = render_scene(scene, nullptr, {}, nullptr, {}, &workspace);
+  std::vector<IterResult> saved_samples;
+  for (size_t i = 0; i < first.samples.size(); ++i) saved_samples.push_back(first.samples[i]);
+  auto changed = scene;
+  changed.coeffs = {-1, 1};
+  auto second = render_scene(changed, nullptr, {}, nullptr, {}, &workspace);
+  assert(first.samples.data() != second.samples.data());
+  auto second_ptr = second.samples.data();
+  auto held = second;
+  second = {};
+  changed.coeffs = {-2, 1};
+  auto third = render_scene(changed, nullptr, {}, nullptr, {}, &workspace);
+  assert(third.samples.data() != held.samples.data() && third.samples.data() != first.samples.data());
+  held = {};
+  auto reused = render_scene(scene, nullptr, {}, nullptr, {}, &workspace);
+  assert(reused.reused_samples && reused.samples.data() == second_ptr && reused.rgba == first.rgba);
+  for (size_t i = 0; i < first.samples.size(); ++i) {
+    assert(first.samples[i].res.re == saved_samples[i].res.re && first.samples[i].res.im == saved_samples[i].res.im &&
+           first.samples[i].iter_count == saved_samples[i].iter_count && first.samples[i].status == saved_samples[i].status);
+  }
+  auto small = scene;
+  small.width = 1; small.height = 1;
+  auto single = render_scene(small);
+  assert(single.samples.size() == 1 && single.rgba.size() == 4);
+  auto interrupted = scene;
+  interrupted.width = 256; interrupted.height = 256;
+  int checks = 0;
+  bool stopped = false;
+  try { render_scene(interrupted, nullptr, [&] { return ++checks > 2; }, nullptr, {}, &workspace); }
+  catch (const std::runtime_error&) { stopped = true; }
+  assert(stopped);
+  auto resumed = render_scene(interrupted, nullptr, {}, nullptr, {}, &workspace);
+  assert(resumed.reused_samples && resumed.rgba == render_scene(interrupted).rgba);
   for (int method = 0; method < 6; ++method) {
     scene.method = method;
     auto image = render_scene(scene);

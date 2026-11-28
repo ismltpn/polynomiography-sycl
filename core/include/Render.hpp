@@ -45,10 +45,21 @@ class SampleBuffer {
   IterResult operator[](size_t i) const { return soa ? arrays().get(i) : records()[i]; }
 
  private:
+  friend class RenderWorkspace;
   std::shared_ptr<void> storage;
   size_t count = 0;
   size_t byte_count = 0;
   bool soa = true;
+  std::optional<sycl::queue> queue;
+};
+
+class RenderWorkspace {
+ public:
+  SampleBuffer acquire(size_t count, bool soa, sycl::queue* queue, bool& reused);
+  size_t bytes() const;
+
+ private:
+  std::vector<SampleBuffer> buffers;
 };
 
 struct RenderData {
@@ -67,6 +78,7 @@ struct RenderData {
   size_t result_bytes = 0;
   size_t working_bytes = 0;
   bool profiling = false;
+  bool reused_samples = false;
   std::string device;
   std::string driver;
   std::string platform;
@@ -78,7 +90,7 @@ sycl::queue make_gpu_queue();
 bool same_calculation(const SceneConfig& a, const SceneConfig& b);
 RenderData render_scene(const SceneConfig& scene, sycl::queue* queue = nullptr,
                         const std::function<bool()>& cancelled = {}, const RenderData* previous = nullptr,
-                        const RenderOptions& options = {});
+                        const RenderOptions& options = {}, RenderWorkspace* workspace = nullptr);
 void colorize(RenderData& data, const SceneConfig& scene);
 void export_image(const RenderData& data, const std::string& path);
 

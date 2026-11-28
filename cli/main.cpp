@@ -16,7 +16,7 @@ int main(int argc, char** argv) {
       std::println("PolynomiographyCli render|benchmark|evaluate|trace|check-gpu [--scene file.json] [--output path]");
       std::println("  --width N --height N --iterations N --method 0..5 --mode 0..2");
       std::println("  benchmark: --backend cpu|gpu --warmup N --repeats N");
-      std::println("  --threads N --evaluation horner|direct --layout aos|soa");
+      std::println("  --threads N --evaluation horner|direct --layout aos|soa --reuse 0|1");
       std::println("  trace: --real N --imaginary N");
       return command == "help" || command == "--help" ? 0 : 1;
     }
@@ -27,6 +27,7 @@ int main(int argc, char** argv) {
     std::string output = command == "render" ? "fractal.png" : command == "trace" ? "orbit.csv" : "timings.csv";
     std::string backend = "gpu";
     int warmup = 3, repeats = 5;
+    bool reuse = true;
     for (int i = 2; i + 1 < argc; ++i) {
       if (std::string(argv[i]) == "--scene") scene = load_scene(argv[i + 1]);
     }
@@ -57,6 +58,10 @@ int main(int argc, char** argv) {
       else if (flag == "--warmup") warmup = integer(value);
       else if (flag == "--repeats") repeats = integer(value);
       else if (flag == "--threads") options.threads = integer(value);
+      else if (flag == "--reuse") {
+        if (value != "0" && value != "1") throw std::invalid_argument("Reuse must be 0 or 1");
+        reuse = value == "1";
+      }
       else if (flag == "--evaluation") {
         if (value != "horner" && value != "direct") throw std::invalid_argument("Evaluation must be horner or direct");
         options.direct = value == "direct";
@@ -75,9 +80,10 @@ int main(int argc, char** argv) {
       SceneConfig tiny;
       tiny.width = 16; tiny.height = 16;
       auto device = make_gpu_queue();
+      RenderWorkspace workspace;
       auto check = [&](const SceneConfig& config, const char* label) {
         auto host = render_scene(config);
-        auto gpu = render_scene(config, &device, {}, nullptr, options);
+        auto gpu = render_scene(config, &device, {}, nullptr, options, reuse ? &workspace : nullptr);
         for (size_t i = 0; i < host.samples.size(); ++i) {
           auto a = host.samples[i], b = gpu.samples[i];
           if (a.status != b.status || (a.converged && (a.res - b.res).mag() > 1e-3)) {
@@ -127,12 +133,13 @@ int main(int argc, char** argv) {
     }
     std::ofstream out(output);
     out.precision(17);
-    out << "run,backend,compute_ms,kernel_ms,color_ms,wall_ms,threads,evaluation,layout,allocation_ms,solve_ms,readback_ms,result_bytes,working_bytes\n";
+    out << "run,backend,compute_ms,kernel_ms,color_ms,wall_ms,threads,evaluation,layout,allocation_ms,solve_ms,readback_ms,result_bytes,working_bytes,reused_samples\n";
     std::vector<double> times;
     RenderData image;
+    RenderWorkspace workspace;
     for (int i = -warmup; i < repeats; ++i) {
       auto start = std::chrono::steady_clock::now();
-      image = render_scene(scene, q, {}, nullptr, options);
+      image = render_scene(scene, q, {}, nullptr, options, reuse ? &workspace : nullptr);
       double wall = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
       if (i >= 0) {
         out << i << ',' << backend << ',' << image.compute_ms << ',';
@@ -140,7 +147,7 @@ int main(int argc, char** argv) {
         out << ',' << image.color_ms << ',' << wall << ',' << options.threads << ','
             << (options.direct ? "direct" : "horner") << ',' << (options.soa ? "soa" : "aos") << ','
             << image.allocation_ms << ',' << image.solve_ms << ',' << image.readback_ms << ','
-            << image.result_bytes << ',' << image.working_bytes << '\n';
+            << image.result_bytes << ',' << image.working_bytes << ',' << image.reused_samples << '\n';
         times.push_back(image.compute_ms);
       }
     }

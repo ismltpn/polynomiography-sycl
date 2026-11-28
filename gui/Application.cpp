@@ -74,6 +74,7 @@ void Application::request(const SceneConfig& config, const std::string& output, 
 
 void Application::work(std::stop_token stop) {
   auto queue = engine.read_queue();
+  RenderWorkspace workspace;
   std::shared_ptr<RenderData> cached;
   while (!stop.stop_requested()) {
     SceneConfig config;
@@ -104,7 +105,7 @@ void Application::work(std::stop_token stop) {
         result = std::make_shared<RenderData>(*cached);
         colorize(*result, config);
       } else {
-        result = std::make_shared<RenderData>(render_scene(config, &queue, cancelled, cached.get()));
+        result = std::make_shared<RenderData>(render_scene(config, &queue, cancelled, cached.get(), {}, &workspace));
       }
       if (cancelled()) continue;
       if (!output.empty()) {

@@ -52,7 +52,8 @@ static IterResult escape(complex_t pixel, int mode, complex_t julia, int limit) 
       z.mag() > radius ? IterStatus::Escaped : IterStatus::Limit};
 }
 
-SampleBuffer::SampleBuffer(size_t count, bool soa, sycl::queue* queue) : count(count), soa(soa) {
+SampleBuffer::SampleBuffer(size_t count, bool soa, sycl::queue* queue)
+    : count(count), soa(soa), queue(queue ? std::optional<sycl::queue>(*queue) : std::nullopt) {
   size_t stride = soa ? 3 * sizeof(double) + sizeof(int) + sizeof(IterStatus) + 2 * sizeof(bool) : sizeof(IterResult);
   if (!count || count > 512ull * 1024 * 1024 / stride) throw std::invalid_argument("Invalid sample allocation size");
   byte_count = count * stride;
@@ -77,8 +78,34 @@ SampleArrays SampleBuffer::arrays() const {
   return {re, im, residual, iter_count, status, converged, converged + count};
 }
 
+SampleBuffer RenderWorkspace::acquire(size_t count, bool soa, sycl::queue* queue, bool& reused) {
+  reused = false;
+  for (auto& buffer : buffers) {
+    if (buffer.storage.use_count() != 1 || buffer.count != count || buffer.soa != soa ||
+        buffer.queue.has_value() != (queue != nullptr)) continue;
+    if (queue && (buffer.queue->get_context() != queue->get_context() ||
+                  buffer.queue->get_device() != queue->get_device())) continue;
+    reused = true;
+    return buffer;
+  }
+  for (auto& buffer : buffers) {
+    if (buffer.storage.use_count() != 1) continue;
+    buffer = SampleBuffer(count, soa, queue);
+    return buffer;
+  }
+  if (buffers.size() == 3) buffers.erase(buffers.begin());
+  buffers.emplace_back(count, soa, queue);
+  return buffers.back();
+}
+
+size_t RenderWorkspace::bytes() const {
+  size_t total = 0;
+  for (const auto& buffer : buffers) total += buffer.bytes();
+  return total;
+}
+
 RenderData render_scene(const SceneConfig& input, sycl::queue* queue, const std::function<bool()>& cancelled,
-                        const RenderData* previous, const RenderOptions& options) {
+                        const RenderData* previous, const RenderOptions& options, RenderWorkspace* workspace) {
   validate(input);
   if (options.threads < 1 || options.threads > omp_get_num_procs()) throw std::invalid_argument("Invalid CPU thread count");
   if (queue && options.threads != 1) throw std::invalid_argument("CPU threads apply to the CPU backend");
@@ -117,8 +144,10 @@ RenderData render_scene(const SceneConfig& input, sycl::queue* queue, const std:
   auto elapsed = [](auto time) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - time).count(); };
   if (cancelled && cancelled()) throw std::runtime_error("Render cancelled");
   auto allocated = std::chrono::steady_clock::now();
-  data.samples = SampleBuffer(count, options.soa, queue);
+  data.samples = workspace ? workspace->acquire(count, options.soa, queue, data.reused_samples) :
+      SampleBuffer(count, options.soa, queue);
   data.allocation_ms = elapsed(allocated);
+  data.working_bytes = workspace ? workspace->bytes() : data.samples.bytes();
   int limit = s.max_iters, width = s.width;
   double tol = s.tolerance, re_min = s.re_min, im_min = s.im_min;
   double re_scale = (s.re_max - s.re_min) / s.width, im_scale = (s.im_max - s.im_min) / s.height;
@@ -228,40 +257,57 @@ void colorize(RenderData& data, const SceneConfig& input) {
       if (i != j) separations[i] = std::min(separations[i], (data.roots[i] - data.roots[j]).mag());
     }
   }
-  auto paint = [&]<int Coloring>(auto sample_at) {
-    for (size_t i = 0; i < count; ++i) {
-      auto sample = sample_at(i);
-      double t = std::clamp(sample.iter_count / s.color_scale + s.color_offset, 0.0, 1.0);
-      if (s.inverted) t = 1 - t;
-      std::array<double, 3> rgb{};
-      if constexpr (Coloring == 0) {
-        for (int c = 0; c < 3; ++c) rgb[c] = s.gradient_start[c] + (s.gradient_end[c] - s.gradient_start[c]) * t;
-      } else if constexpr (Coloring == 1) {
-        rgb = palette(t, s.palette);
-      } else {
-        int matched = -1;
-        if (sample.converged) {
-          for (size_t r = 0; r < data.roots.size(); ++r) {
-            double separation = separations[r];
-            double radius = std::min(0.25 * separation, std::max(1e-6, std::sqrt(s.tolerance)) * (1 + data.roots[r].mag()));
-            if (separation > 1e-4 * (1 + data.roots[r].mag()) && (sample.res - data.roots[r]).mag() <= radius) {
-              if (matched != -1) { matched = -1; break; }
-              matched = r;
+  auto paint = [&]<int coloring>(auto sample_at) {
+    if constexpr (coloring == 0) {
+      auto pixels = data.rgba.data();
+      bool root = s.mode == 0;
+      #pragma omp simd
+      for (size_t i = 0; i < count; ++i) {
+        auto sample = sample_at(i);
+        double t = std::clamp(sample.iter_count / s.color_scale + s.color_offset, 0.0, 1.0);
+        if (s.inverted) t = 1 - t;
+        bool visible = root ? sample.converged : sample.status == IterStatus::Escaped;
+        auto red = s.gradient_start[0] + (s.gradient_end[0] - s.gradient_start[0]) * t;
+        auto green = s.gradient_start[1] + (s.gradient_end[1] - s.gradient_start[1]) * t;
+        auto blue = s.gradient_start[2] + (s.gradient_end[2] - s.gradient_start[2]) * t;
+        pixels[i * 4] = visible ? static_cast<unsigned char>(std::clamp(red, 0.0, 1.0) * 255) : root ? 20 : 0;
+        pixels[i * 4 + 1] = visible ? static_cast<unsigned char>(std::clamp(green, 0.0, 1.0) * 255) : root ? 20 : 0;
+        pixels[i * 4 + 2] = visible ? static_cast<unsigned char>(std::clamp(blue, 0.0, 1.0) * 255) : root ? 25 : 0;
+        pixels[i * 4 + 3] = 255;
+      }
+    } else {
+      for (size_t i = 0; i < count; ++i) {
+        auto sample = sample_at(i);
+        double t = std::clamp(sample.iter_count / s.color_scale + s.color_offset, 0.0, 1.0);
+        if (s.inverted) t = 1 - t;
+        std::array<double, 3> rgb{};
+        if constexpr (coloring == 1) {
+          rgb = palette(t, s.palette);
+        } else {
+          int matched = -1;
+          if (sample.converged) {
+            for (size_t r = 0; r < data.roots.size(); ++r) {
+              double separation = separations[r];
+              double radius = std::min(0.25 * separation, std::max(1e-6, std::sqrt(s.tolerance)) * (1 + data.roots[r].mag()));
+              if (separation > 1e-4 * (1 + data.roots[r].mag()) && (sample.res - data.roots[r]).mag() <= radius) {
+                if (matched != -1) { matched = -1; break; }
+                matched = r;
+              }
             }
           }
+          if (matched < 0) {
+            rgb = {0.12, 0.12, 0.12};
+          } else {
+            double position = 0.15 + 0.7 * matched / std::max<size_t>(1, data.roots.size() - 1) + s.color_offset;
+            rgb = palette(s.inverted ? 1 - position : position, s.palette);
+            if (s.basin_shading) for (auto& value : rgb) value *= 0.4 + 0.6 * (1 - t);
+          }
         }
-        if (matched < 0) {
-          rgb = {0.12, 0.12, 0.12};
-        } else {
-          double position = 0.15 + 0.7 * matched / std::max<size_t>(1, data.roots.size() - 1) + s.color_offset;
-          rgb = palette(s.inverted ? 1 - position : position, s.palette);
-          if (s.basin_shading) for (auto& value : rgb) value *= 0.4 + 0.6 * (1 - t);
-        }
+        if (s.mode == 0 && !sample.converged) rgb = {0.08, 0.08, 0.1};
+        if (s.mode != 0 && sample.status != IterStatus::Escaped) rgb = {};
+        for (int c = 0; c < 3; ++c) data.rgba[i * 4 + c] = static_cast<unsigned char>(std::clamp(rgb[c], 0.0, 1.0) * 255);
+        data.rgba[i * 4 + 3] = 255;
       }
-      if (s.mode == 0 && !sample.converged) rgb = {0.08, 0.08, 0.1};
-      if (s.mode != 0 && sample.status != IterStatus::Escaped) rgb = {};
-      for (int c = 0; c < 3; ++c) data.rgba[i * 4 + c] = static_cast<unsigned char>(std::clamp(rgb[c], 0.0, 1.0) * 255);
-      data.rgba[i * 4 + 3] = 255;
     }
   };
   auto dispatch = [&](auto sample_at) {
@@ -305,6 +351,7 @@ void export_image(const RenderData& data, const std::string& path) {
       {"kernel_ms", data.profiling ? nlohmann::json(data.kernel_ms) : nlohmann::json(nullptr)},
       {"threads", data.options.threads}, {"evaluation", data.options.direct ? "direct" : "horner"},
       {"layout", data.options.soa ? "soa" : "aos"}, {"allocation_ms", data.allocation_ms},
+      {"reused_samples", data.reused_samples},
       {"solve_ms", data.solve_ms}, {"readback_ms", data.readback_ms},
       {"result_bytes", data.result_bytes}, {"working_bytes", data.working_bytes},
       {"driver", data.driver}, {"platform", data.platform},
