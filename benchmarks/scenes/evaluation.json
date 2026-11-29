@@ -1,0 +1,55 @@
+{
+  "basin_shading": true,
+  "bounds": [
+    -0.75,
+    0.75,
+    -0.75,
+    0.75
+  ],
+  "coefficients": [
+    1.0,
+    -0.5,
+    0.3333333333333333,
+    -0.25
+  ],
+  "color_offset": 0.0,
+  "color_scale": 64.0,
+  "coloring": "gradient",
+  "gradient_end": [
+    1.0,
+    0.0,
+    0.0
+  ],
+  "gradient_start": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "height": 256,
+  "inverted": false,
+  "iterations": 64,
+  "julia": [
+    -0.8,
+    0.156
+  ],
+  "method": "newton",
+  "mode": "root",
+  "offsets": [
+    [
+      -0.1,
+      0.0
+    ],
+    [
+      0.1,
+      0.1
+    ]
+  ],
+  "palette": "ember",
+  "selected": [
+    0.5,
+    0.5
+  ],
+  "tolerance": 1e-08,
+  "version": 2,
+  "width": 256
+}
