@@ -222,6 +222,9 @@ void Application::run() {
         edited |= ImGui::InputDouble("Offset 2 real", &scene.offset2.re);
         edited |= ImGui::InputDouble("Offset 2 imaginary", &scene.offset2.im);
       }
+    } else if (scene.mode == 1) {
+      edited |= ImGui::SliderInt("Power", &scene.power, 2, 16);
+      ImGui::Text("z = z^%d + c", scene.power);
     } else if (scene.mode == 2) {
       edited |= ImGui::InputDouble("c real", &scene.julia.re);
       edited |= ImGui::InputDouble("c imaginary", &scene.julia.im);

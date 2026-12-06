@@ -34,6 +34,13 @@ struct Complex {
 
 using complex_t = Complex<double>;
 
+inline complex_t pow(complex_t z, unsigned power) {
+  if (!power) return {1};
+  auto value = z;
+  for (unsigned i = 1; i < power; ++i) value = value * z;
+  return value;
+}
+
 inline complex_t sqrt(complex_t z) {
   double re = sycl::sqrt(sycl::fmax(0.0, (z.mag() + z.re) * 0.5));
   double im = sycl::sqrt(sycl::fmax(0.0, (z.mag() - z.re) * 0.5));

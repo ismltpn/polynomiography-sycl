@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cmath>
+#include <complex>
 #include <filesystem>
 #include <fstream>
 #include "Render.hpp"
@@ -182,10 +183,41 @@ int main() {
     auto orbit = trace_orbit(scene);
     assert(!orbit.empty() && image.rgba.size() == 1024);
   }
+  for (int power : {2, 3, 5, 16}) {
+    auto test = scene;
+    test.mode = 1; test.power = power; test.width = 1; test.height = 1;
+    test.re_min = 0; test.re_max = 1; test.im_min = 0; test.im_max = 1;
+    test.selected = {0.5, 0.5};
+    auto orbit = trace_orbit(test);
+    std::complex<double> z{}, c{0.5, 0.5};
+    int steps = 0;
+    while (steps < test.max_iters && std::abs(z) <= 2) { z = std::pow(z, power) + c; ++steps; }
+    assert(orbit.size() == static_cast<size_t>(steps + 1));
+    assert(std::abs(std::complex<double>{orbit.back().re, orbit.back().im} - z) < 1e-8);
+    auto rendered = render_scene(test);
+    assert(rendered.samples[0].iter_count == steps);
+    assert((rendered.samples[0].res - orbit.back()).mag() < 1e-12);
+    auto changed_power = test; changed_power.power = power == 2 ? 3 : 2;
+    assert(!same_calculation(test, changed_power));
+    save_scene(test, path.string());
+    assert(load_scene(path.string()).power == power);
+    test.mode = 2; changed_power.mode = 2;
+    assert(same_calculation(test, changed_power));
+    assert(render_scene(test).rgba == render_scene(changed_power).rgba);
+  }
+  for (int power : {1, 17}) {
+    auto test = scene; test.power = power;
+    rejected = false;
+    try { validate(test); } catch (const std::invalid_argument&) { rejected = true; }
+    assert(rejected);
+  }
   scene.coloring = 0;
   save_scene(scene, path.string());
   std::ifstream saved(path);
   std::string legacy((std::istreambuf_iterator<char>(saved)), {});
+  legacy.replace(legacy.find("\"version\": 3"), 12, "\"version\": 2");
+  { std::ofstream out(path); out << legacy; }
+  assert(load_scene(path.string()).power == 2);
   legacy.replace(legacy.find("\"version\": 2"), 12, "\"version\": 1");
   saved.close();
   { std::ofstream out(path); out << legacy; }

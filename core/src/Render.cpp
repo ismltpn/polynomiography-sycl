@@ -35,19 +35,19 @@ static SceneConfig fit_image(SceneConfig scene) {
 
 bool same_calculation(const SceneConfig& first, const SceneConfig& second) {
   auto a = fit_image(first), b = fit_image(second);
-  return a.mode == b.mode && a.method == b.method && a.coeffs == b.coeffs && a.max_iters == b.max_iters &&
+  return a.mode == b.mode && (a.mode != 1 || a.power == b.power) && a.method == b.method && a.coeffs == b.coeffs && a.max_iters == b.max_iters &&
       a.tolerance == b.tolerance && a.offset1.re == b.offset1.re && a.offset1.im == b.offset1.im &&
       a.offset2.re == b.offset2.re && a.offset2.im == b.offset2.im && a.julia.re == b.julia.re &&
       a.julia.im == b.julia.im && a.re_min == b.re_min && a.re_max == b.re_max && a.im_min == b.im_min &&
       a.im_max == b.im_max && a.width == b.width && a.height == b.height;
 }
 
-static IterResult escape(complex_t pixel, int mode, complex_t julia, int limit) {
+static IterResult escape(complex_t pixel, int mode, complex_t julia, int limit, int power) {
   auto z = mode == 1 ? complex_t{} : pixel;
   auto c = mode == 1 ? pixel : julia;
   double radius = sycl::fmax(2.0, c.mag());
   int steps = 0;
-  while (steps < limit && finite(z) && z.mag() <= radius) { z = z * z + c; ++steps; }
+  while (steps < limit && finite(z) && z.mag() <= radius) { z = pow(z, power) + c; ++steps; }
   return {z, steps, false, false, z.mag(), !finite(z) ? IterStatus::Nonfinite :
       z.mag() > radius ? IterStatus::Escaped : IterStatus::Limit};
 }
@@ -152,11 +152,11 @@ RenderData render_scene(const SceneConfig& input, sycl::queue* queue, const std:
   double tol = s.tolerance, re_min = s.re_min, im_min = s.im_min;
   double re_scale = (s.re_max - s.re_min) / s.width, im_scale = (s.im_max - s.im_min) / s.height;
   auto julia = s.julia;
-  int mode = s.mode;
+  int mode = s.mode, power = mode == 1 ? s.power : 2;
   auto calculate = [&](const auto& f, const auto& method, auto store) {
     auto evaluate = [=](size_t index) {
       complex_t pixel{re_min + (index % width + 0.5) * re_scale, im_min + (index / width + 0.5) * im_scale};
-      return mode == 0 ? method.solve(pixel, f, limit, tol) : escape(pixel, mode, julia, limit);
+      return mode == 0 ? method.solve(pixel, f, limit, tol) : escape(pixel, mode, julia, limit, power);
     };
     if (!queue) {
       if (options.threads == 1) {
@@ -175,7 +175,7 @@ RenderData render_scene(const SceneConfig& input, sycl::queue* queue, const std:
       }
       return;
     }
-    size_t work = static_cast<size_t>(mode == 0 ? std::max(1, polynomial.degree) : 1) * limit;
+    size_t work = static_cast<size_t>(mode == 0 ? std::max(1, polynomial.degree) : power - 1) * limit;
     size_t batch = std::clamp<size_t>(2000000 / work, 16, 16384);
     for (size_t offset = 0; offset < count; offset += batch) {
       if (cancelled && cancelled()) throw std::runtime_error("Render cancelled");

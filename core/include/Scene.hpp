@@ -20,6 +20,7 @@ using FractalSolver = std::variant<NewtonMethod, HalleyMethod, SecantMethod, Ste
 struct SceneConfig {
   int mode = 0;
   int method = 0;
+  int power = 2;
   std::vector<double> coeffs{1, 0, 0, 1};
   int max_iters = 64;
   double tolerance = 0.001;

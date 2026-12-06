@@ -32,6 +32,7 @@ void validate(const SceneConfig& s) {
       s.palette < 0 || s.palette >= std::size(palettes)) {
     throw std::invalid_argument("Invalid scene selection");
   }
+  if (s.power < 2 || s.power > 16) throw std::invalid_argument("Power must be 2..16");
   if (s.mode != 0 && s.coloring > 1) throw std::invalid_argument("Escape modes use gradient or palette coloring");
   Polynomial polynomial(s.coeffs);
   if (s.mode == 0 && polynomial.degree == 0) { throw std::invalid_argument("A root-finding polynomial needs degree >= 1"); }
@@ -75,7 +76,7 @@ static int selection(const nlohmann::json& value, const char* const (&names)[N])
 
 void save_scene(const SceneConfig& s, const std::string& path) {
   validate(s);
-  nlohmann::json j = {{"version", 2}, {"mode", modes[s.mode]}, {"method", methods[s.method]},
+  nlohmann::json j = {{"version", 3}, {"mode", modes[s.mode]}, {"method", methods[s.method]}, {"power", s.power},
       {"coefficients", s.coeffs}, {"iterations", s.max_iters}, {"tolerance", s.tolerance},
       {"offsets", {point(s.offset1), point(s.offset2)}}, {"bounds", {s.re_min, s.re_max, s.im_min, s.im_max}},
       {"coloring", colors[s.coloring]}, {"palette", palettes[s.palette]}, {"inverted", s.inverted},
@@ -101,13 +102,14 @@ SceneConfig load_scene(const std::string& path) {
     return value.get<int>();
   };
   int version = integer(j.at("version"));
-  if (version != 1 && version != 2) { throw std::invalid_argument("Unsupported scene version"); }
+  if (version < 1 || version > 3) { throw std::invalid_argument("Unsupported scene version"); }
   if (j.at("coloring") == "rgb") {
     throw std::invalid_argument("Independent RGB scenes need conversion to a gradient with one iteration limit and tolerance");
   }
   SceneConfig s;
   s.mode = selection(j.at("mode"), modes);
   s.method = selection(j.at("method"), methods);
+  if (version == 3) s.power = integer(j.at("power"));
   s.coeffs = j.at("coefficients").get<std::vector<double>>();
   s.max_iters = integer(j.at("iterations"));
   s.tolerance = j.at("tolerance");
@@ -121,7 +123,7 @@ SceneConfig load_scene(const std::string& path) {
   s.julia = read_point(j.at("julia"));
   s.selected = read_point(j.at("selected"));
   s.width = integer(j.at("width")); s.height = integer(j.at("height"));
-  if (version == 2) {
+  if (version >= 2) {
     s.gradient_start = j.at("gradient_start").get<std::array<float, 3>>();
     s.gradient_end = j.at("gradient_end").get<std::array<float, 3>>();
     s.color_scale = j.at("color_scale"); s.color_offset = j.at("color_offset");
@@ -192,7 +194,7 @@ std::vector<complex_t> trace_orbit(const SceneConfig& scene) {
     points[0] = z;
     double radius = std::max(2.0, c.mag());
     for (int i = 0; i < scene.max_iters && finite(z) && z.mag() <= radius; ++i) {
-      z = z * z + c;
+      z = pow(z, scene.mode == 1 ? scene.power : 2) + c;
       points.push_back(z);
     }
     return points;

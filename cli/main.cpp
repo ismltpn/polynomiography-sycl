@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
     std::string command = argc > 1 ? argv[1] : "help";
     if (command != "render" && command != "benchmark" && command != "evaluate" && command != "trace" && command != "check-gpu") {
       std::println("PolynomiographyCli render|benchmark|evaluate|trace|check-gpu [--scene file.json] [--output path]");
-      std::println("  --width N --height N --iterations N --method 0..5 --mode 0..2");
+      std::println("  --width N --height N --iterations N --method 0..5 --mode 0..2 --power 2..16");
       std::println("  benchmark: --backend cpu|gpu --warmup N --repeats N");
       std::println("  --threads N --evaluation horner|direct --layout aos|soa --reuse 0|1");
       std::println("  trace: --real N --imaginary N");
@@ -53,6 +53,7 @@ int main(int argc, char** argv) {
       else if (flag == "--height") scene.height = integer(value);
       else if (flag == "--iterations") { scene.max_iters = integer(value); scene.color_scale = scene.max_iters; }
       else if (flag == "--method") scene.method = integer(value);
+      else if (flag == "--power") scene.power = integer(value);
       else if (flag == "--mode") scene.mode = integer(value);
       else if (flag == "--backend") backend = value;
       else if (flag == "--warmup") warmup = integer(value);
@@ -114,7 +115,7 @@ int main(int argc, char** argv) {
     if (command == "render" && backend != "gpu") throw std::invalid_argument("Image rendering requires the GPU backend");
     if (command == "benchmark" || command == "evaluate") {
       if (warmup < 0 || warmup > 10 || repeats < 1 || repeats > 20) throw std::invalid_argument("Warmup 0..10, repeats 1..20");
-      double work = static_cast<double>(scene.width) * scene.height * (command == "evaluate" || scene.mode == 0 ? std::max(1, Polynomial(scene.coeffs).degree) : 1) * (command == "evaluate" ? 3 : scene.max_iters);
+      double work = static_cast<double>(scene.width) * scene.height * (command == "evaluate" || scene.mode == 0 ? std::max(1, Polynomial(scene.coeffs).degree) : scene.mode == 1 ? scene.power - 1 : 1) * (command == "evaluate" ? 3 : scene.max_iters);
       if (work > 4000000000 || work * (warmup + repeats) > 16000000000) {
         throw std::invalid_argument("Benchmark workload too large; reduce size, iterations or repeats");
       }
