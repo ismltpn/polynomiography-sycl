@@ -319,12 +319,13 @@ void Application::run() {
     double v = (mouse.y * scale_y - view_y) / view_h;
     if (!ImGui::GetIO().WantCaptureMouse && u >= 0 && u < 1 && v >= 0 && v < 1) {
       double re_range = scene.re_max - scene.re_min, im_range = scene.im_max - scene.im_min;
+      complex_t cursor{scene.re_min + u * re_range, scene.im_max - v * im_range};
       if (image && image_revision == revision.load() && !waiting && !changed && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        scene.selected = {scene.re_min + u * re_range, scene.im_min + v * im_range};
+        scene.selected = cursor;
         trace_changed = true;
       }
       if (image && image_revision == revision.load() && !waiting && !changed) {
-        auto coordinates = std::format("{:.17g} {:+.17g}i", scene.re_min + u * re_range, scene.im_min + v * im_range);
+        auto coordinates = std::format("{:.17g} {:+.17g}i", cursor.re, cursor.im);
         ImGui::BeginTooltip();
         ImGui::TextUnformatted(coordinates.c_str());
         ImGui::TextUnformatted(scene.mode == 1 ? "Right click: open Julia" : "Right click: copy coordinate");
@@ -336,23 +337,23 @@ void Application::run() {
       float wheel = ImGui::GetIO().MouseWheel;
       if (wheel != 0) {
         double factor = std::pow(0.9, wheel);
-        double re = scene.re_min + u * re_range, im = scene.im_min + v * im_range;
+        double re = cursor.re, im = cursor.im;
         scene.re_min = re - u * re_range * factor; scene.re_max = scene.re_min + re_range * factor;
-        scene.im_min = im - v * im_range * factor; scene.im_max = scene.im_min + im_range * factor;
+        scene.im_max = im + v * im_range * factor; scene.im_min = scene.im_max - im_range * factor;
         edited = true;
         navigation_changed = true;
       } else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
         auto delta = ImGui::GetIO().MouseDelta;
         if (delta.x != 0 || delta.y != 0) {
           double re = delta.x * scale_x * re_range / view_w, im = delta.y * scale_y * im_range / view_h;
-          scene.re_min -= re; scene.re_max -= re; scene.im_min -= im; scene.im_max -= im;
+          scene.re_min -= re; scene.re_max -= re; scene.im_min += im; scene.im_max += im;
           edited = true;
           navigation_changed = true;
         }
       }
       if (scene.mode == 1 && image && image_revision == revision.load() && !waiting && !changed &&
           ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-        scene.julia = {scene.re_min + u * re_range, scene.im_min + v * im_range};
+        scene.julia = cursor;
         scene.mode = 2;
         scene.re_min = -2; scene.re_max = 2; scene.im_min = -2; scene.im_max = 2;
         edited = true;
@@ -413,7 +414,7 @@ void Application::run() {
         double image_re = image->scene.re_max - image->scene.re_min;
         double image_im = image->scene.im_max - image->scene.im_min;
         view = {static_cast<float>((scene.re_min - image->scene.re_min) / image_re),
-                static_cast<float>((scene.im_min - image->scene.im_min) / image_im),
+                static_cast<float>((image->scene.im_max - scene.im_max) / image_im),
                 static_cast<float>(re_range / image_re), static_cast<float>(im_range / image_im)};
       }
       glViewport(view_x, display_h - view_y - view_h, view_w, view_h);
@@ -422,7 +423,7 @@ void Application::run() {
         auto draw = ImGui::GetForegroundDrawList();
         auto map = [&](complex_t z) {
           return ImVec2((view_x + (z.re - scene.re_min) / (scene.re_max - scene.re_min) * view_w) / scale_x,
-                        (view_y + (z.im - scene.im_min) / (scene.im_max - scene.im_min) * view_h) / scale_y);
+                        (view_y + (scene.im_max - z.im) / (scene.im_max - scene.im_min) * view_h) / scale_y);
         };
         draw->PushClipRect({view_x / scale_x, view_y / scale_y}, {(view_x + view_w) / scale_x, (view_y + view_h) / scale_y});
         for (size_t i = 1; i < orbit.size(); ++i) {

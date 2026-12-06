@@ -149,13 +149,13 @@ RenderData render_scene(const SceneConfig& input, sycl::queue* queue, const std:
   data.allocation_ms = elapsed(allocated);
   data.working_bytes = workspace ? workspace->bytes() : data.samples.bytes();
   int limit = s.max_iters, width = s.width;
-  double tol = s.tolerance, re_min = s.re_min, im_min = s.im_min;
+  double tol = s.tolerance, re_min = s.re_min, im_max = s.im_max;
   double re_scale = (s.re_max - s.re_min) / s.width, im_scale = (s.im_max - s.im_min) / s.height;
   auto julia = s.julia;
   int mode = s.mode, power = mode == 1 ? s.power : 2;
   auto calculate = [&](const auto& f, const auto& method, auto store) {
     auto evaluate = [=](size_t index) {
-      complex_t pixel{re_min + (index % width + 0.5) * re_scale, im_min + (index / width + 0.5) * im_scale};
+      complex_t pixel{re_min + (index % width + 0.5) * re_scale, im_max - (index / width + 0.5) * im_scale};
       return mode == 0 ? method.solve(pixel, f, limit, tol) : escape(pixel, mode, julia, limit, power);
     };
     if (!queue) {
